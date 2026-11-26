@@ -19,16 +19,20 @@ vi-scripter create control 'C:\work\demo.vi' x
 `vi-scripter --help` lists every command.
 
 ## Requirements
-- LabVIEW™ software 2026 or newer on Windows, with VI Scripting enabled
+- LabVIEW™ software on Windows (VIs available for 2017 to 2026), with VI Scripting enabled
   (*Tools > Options > VI Server > Show VI Scripting functions*).
 - Python 3.8 or newer.
 
 ## Install
+Download the zip that matches your LabVIEW version from
+[Releases](https://github.com/godzilin/vi-scripter/releases), unzip it, and inside the folder run:
 ```sh
-git clone https://github.com/godzilin/vi-scripter
-cd vi-scripter
 pip install .
 ```
+`git clone` gives you the 2026 VIs only.
+
+Only 2026 has been tested on its own LabVIEW. The 2017-2025 VIs were exported with
+*Save for Previous* and checked in 2026, so please report problems.
 
 ### LabVIEW on this computer (Windows)
 Nothing to configure. Check it with:
