@@ -210,11 +210,15 @@ function Connect-Terminals($target, $src, $sink) {
     if ($a[4] -ne 'out') { throw "terminal $src is not an output" }
     if ($b[4] -ne 'in') { throw "terminal $sink is not an input" }
     if ($b[5] -ne '-') { throw "input $sink already has wire $($b[5])" }
+    # A tunnel adds terminals and shifts the indices: find both ends again by position and name.
+    $id = { $f = $_.Split("`t"); "$($f[2]),$($f[3]),$($f[4]),$($f[6])" }
+    $ends = @($a, $b | ForEach-Object { "$($_[2]),$($_[3]),$($_[4]),$($_[6])" })
     [void](Server 'Wire' $target "$src $sink 0")
     $t = @(Get-Terms $target)
-    $a = $t[[int]$src].Split("`t"); $b = $t[[int]$sink].Split("`t")
-    if ($a[5] -eq '-' -or $a[5] -ne $b[5]) { throw 'no wire was created (incompatible types?)' }
-    "ok wire $($a[5]): $src -> $sink"
+    $a = @($t | Where-Object { (& $id) -ceq $ends[0] })[0].Split("`t")
+    $b = @($t | Where-Object { (& $id) -ceq $ends[1] })[0].Split("`t")
+    if ($a[5] -eq '-' -or $b[5] -eq '-') { throw 'no wire was created (incompatible types?)' }
+    "ok wire $($b[5]): $src -> $sink"
 }
 
 function New-Terminal($kind, $target, $idx) {
@@ -230,21 +234,84 @@ function New-Terminal($kind, $target, $idx) {
     "ok objects $before -> $after"
 }
 
+# Converts parsed JSON to the types LabVIEW returned for the control.
+function ConvertTo-Like($old, $new) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    if ($old -is [array]) {
+        if ($old.Rank -ne 1) { throw 'multidimensional arrays are not supported' }
+        $items = @($new)
+        $like = for ($i = 0; $i -lt $items.Count; $i++) {
+            $model = if ($old.Length -eq 0) { $items[$i] } else { $old[[math]::Min($i, $old.Length - 1)] }
+            , (ConvertTo-Like $model $items[$i])
+        }
+        return , ([object[]]@($like))
+    }
+    if ($old -is [string]) { return [string]$new }
+    if ($old -is [bool]) { return [bool]::Parse([string]$new) }
+    if ($new -is [string]) { $new = [double]::Parse($new, $inv) }
+    return [Convert]::ChangeType($new, $old.GetType(), $inv)
+}
+
 function Set-Control($target, $name, $text) {
     $vi = Vi $target
     $old = Call $vi 'GetControlValue' @([string]$name)
-    $inv = [Globalization.CultureInfo]::InvariantCulture
-    if ($old -is [string]) { $new = [string]$text }
-    elseif ($old -is [bool]) { $new = [bool]::Parse($text) }
-    elseif ($old -is [array]) { throw 'set does not support arrays or clusters' }
-    else { $new = [Convert]::ChangeType([double]::Parse($text, $inv), $old.GetType()) }
+    if ($old -is [array]) {
+        if ($text -notmatch '^\s*\[') { throw 'arrays and clusters are set with a JSON list, e.g. [1,2,3]' }
+        $parsed = ConvertFrom-Json $text
+        $new = ConvertTo-Like $old @($parsed)
+    } else {
+        $new = ConvertTo-Like $old ([string]$text)
+    }
     [void](Call $vi 'SetControlValue' @([string]$name, $new))
     'ok'
 }
 
 function Format-Value($v) {
-    if ($v -is [array]) { return (@($v | ForEach-Object { Format-Value $_ }) -join "`t") }
+    if ($v -is [array]) { return (ConvertTo-Json -InputObject $v -Compress -Depth 8) }
     return [Convert]::ToString($v, [Globalization.CultureInfo]::InvariantCulture)
+}
+
+# Fresh folder under <Dir>\out for the files exported from one VI.
+function New-OutFolder($target) {
+    $md5 = [Security.Cryptography.MD5]::Create()
+    $hash = [BitConverter]::ToString($md5.ComputeHash([Text.Encoding]::UTF8.GetBytes($target.ToLower())))
+    $key = [IO.Path]::GetFileNameWithoutExtension($target) + '_' + $hash.Replace('-', '').Substring(0, 8)
+    $folder = Join-Path (Join-Path $Dir 'out') $key
+    if (Test-Path -LiteralPath $folder) { Remove-Item -Recurse -Force -LiteralPath $folder }
+    [void](New-Item -ItemType Directory -Path $folder)
+    return $key, $folder
+}
+
+# '@out/...' lines are turned into local paths by the client.
+function Export-Image($target, $what) {
+    $letters = @{ diagram = 'd'; panel = 'p' }
+    if (-not $letters.ContainsKey($what)) { throw 'choose diagram or panel' }
+    $vi = Vi $target
+    $key, $folder = New-OutFolder $target
+    [void](Call $vi 'PrintVIToHTML' @([string](Join-Path $folder 'vi.html'), $false, [int]5, [int]0, [int]24, [string]$folder))
+    # Case and sequence structures add one image per hidden frame: vid1.png, vid2.png...
+    $files = @(Get-ChildItem -LiteralPath $folder | Where-Object { $_.Name -match "^vi$($letters[$what])\d*[a-z]?\.png$" } | Sort-Object Name)
+    if ($files.Count -eq 0) { throw 'LabVIEW exported no image' }
+    foreach ($f in $files) { "@out/$key/$($f.Name)" }
+}
+
+function Get-Description($target) {
+    $vi = Vi $target
+    $key, $folder = New-OutFolder $target
+    $file = Join-Path $folder 'vi.txt'
+    [void](Call $vi 'PrintVIToText' @([string]$file, $false, [int]5))
+    $text = [IO.File]::ReadAllText($file, [Text.Encoding]::Default)
+    $about = "$(Prop $vi 'Description')" -replace '\s+', ' '
+    if ($about.Trim()) { "description`t$($about.Trim())" }
+    foreach ($m in [regex]::Matches($text, '(?m)^(Control|Indicator) #([\d.]+):(.*?)\r?$\s*^Data Type: (.*?)\r?$')) {
+        "$($m.Groups[1].Value.ToLower())`t$($m.Groups[2].Value)`t$($m.Groups[3].Value)`t$($m.Groups[4].Value)"
+    }
+    $subs = [regex]::Match($text, '(?s)List of SubVIs and Express VIs with Configuration\s+Information:\r?\n(.*?)(\r?\n\r?\nVI Revision History|$)')
+    if ($subs.Success) {
+        # Entries alternate: name, then full path.
+        $entries = @($subs.Groups[1].Value -split '\r?\n---\r?\n?' | Where-Object { $_.Trim() })
+        for ($i = 0; $i -lt $entries.Count; $i += 2) { $n = $entries[$i].Trim(); if ($n -notlike '*.ctl') { "subvi`t$n" } }
+    }
 }
 
 function New-Vi($path) {
@@ -292,6 +359,9 @@ function Invoke-Op($a) {
         'set'     { Set-Control $a[1] $a[2] $a[3] }
         'get'     { Format-Value (Call (Vi $a[1]) 'GetControlValue' @([string]$a[2])) }
         'run'     { $t = 30; if ($a.Count -gt 2) { $t = [int]$a[2] }; RunVi (Vi $a[1]) $t; 'ok' }
+        'image'    { $w = 'diagram'; if ($a.Count -gt 2) { $w = $a[2] }; Export-Image $a[1] $w }
+        'describe' { Get-Description $a[1] }
+        'revert'   { [void](Call (Vi $a[1]) 'Revert' @()); 'ok' }
         'doctor'  { Test-Setup }
         default   { throw "unknown command: $($a[0])" }
     }

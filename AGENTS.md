@@ -3,7 +3,7 @@
 Follow these to edit LabVIEW VIs quickly and without breaking anything.
 
 ## Safety first
-1. **Work on a copy.** There is no undo. Never `save` over the user's original without permission.
+1. **Work on a copy.** The only undo is `revert` (back to the last `save`). Never `save` over the user's original without permission.
 2. **`run` executes real code.** If the VI may drive hardware, write files or use the network,
    ask the user before running it.
 3. Nothing is on disk until `save`. `close` releases the VI and may drop unsaved changes.
@@ -47,9 +47,18 @@ An ambiguous name fails and lists the candidates.
 5. Do not re-check what the command already checks: `move`, `delete`, `wire`, `create` and `add`
    fail with exit code 1 when they have no effect.
 
+## Look at what you built
+- `image VI` writes PNGs of the block diagram and prints their paths. Open them to check layout and
+  wiring. `image VI panel` does the front panel. A Case structure gives one image per case.
+- `describe VI` lists controls and indicators with data types, and the SubVIs. Start with it on an
+  unknown VI.
+- `revert VI` drops everything since the last `save`.
+- Arrays and clusters: `set VI NAME '[1,2,3]'`; `get` prints JSON.
+- Wiring from outside a loop to a terminal inside it works and creates the tunnel.
+
 ## Order of work
 1. `new` a scratch VI, or use a copy of the target.
-2. For an existing VI, read it first: `terms` and `objects`.
+2. For an existing VI, read it first: `describe`, `image`, then `terms` and `objects`.
 3. `add`, `subvi`, `copy`, `into`.
 4. `create` controls and indicators, `wire`.
 5. `state` must say `ok` before `run`. `broken` is normal while required inputs are unwired.

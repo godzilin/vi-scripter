@@ -19,6 +19,7 @@ local_folder = config["dir"] / run_id
 folder = ntpath.join(config.get("guest_dir") or str(config["dir"]), run_id)
 main_vi = ntpath.join(folder, f"{run_id}.vi")
 sub_vi = ntpath.join(folder, f"{run_id}_sub.vi")
+array_vi = ntpath.join(folder, f"{run_id}_array.vi")
 
 
 def lv(*args, fails=False):
@@ -88,12 +89,36 @@ def check():
     lv("cleanup", main_vi)
     lv("save", main_vi)
 
+    # wires through a structure
+    lv("add", main_vi, "while", 900, 600)
+    lv("add", main_vi, "increment", 980, 680, 2)
+    lv("add", main_vi, "number", 800, 680)
+    lv("wire", main_vi, "@800,680", "x@980,680")
+
+    lv("revert", main_vi)
+    assert not any(r[1:4] == ["WhileLoop", "900", "600"] for r in rows("objects", main_vi))
+
+    for what in ("diagram", "panel"):
+        for path in lv("image", main_vi, what).splitlines():
+            assert Path(path).read_bytes()[:4] == b"\x89PNG", path
+
+    lv("new", array_vi)
+    lv("add", array_vi, "array-size", 300, 200)
+    lv("add", array_vi, "index-array", 300, 300)
+    lv("create", "control", array_vi, "array@300,200")
+    name = [r[6] for r in rows("terms", array_vi) if r[1] == "ControlTerminal"][0]
+    lv("set", array_vi, name, "[1, 2.5, 3]")
+    assert lv("get", array_vi, name).replace(".0", "") == "[1,2.5,3]"
+    lv("set", array_vi, name, "7", fails=True)
+    described = lv("describe", array_vi)
+    assert f"control\t1\t{name}\t" in described and "array" in described, described
+
 
 try:
     check()
     print("all ok")
 finally:
-    for vi in (main_vi, sub_vi):
+    for vi in (main_vi, sub_vi, array_vi):
         try:
             lv("close", vi)
         except AssertionError:

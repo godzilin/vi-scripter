@@ -14,7 +14,8 @@ vi-scripter create control 'C:\work\demo.vi' x
 ## What it does
 - Read objects, terminals and wires.
 - Create, wire, move and delete: controls, constants, indicators, SubVIs, common functions, loops.
-- Save, run, set inputs and read outputs.
+- Save, revert, run, set inputs and read outputs (arrays and clusters included).
+- Export the diagram and panel as PNG, and describe a VI as text.
 
 `vi-scripter --help` lists every command.
 
@@ -62,7 +63,7 @@ Anyone who can write in the working folder can edit and **run** code as the Wind
 Do not share that folder with people you do not trust.
 
 ## Limits
-- No undo. Work on copies.
+- Undo is only `revert` (back to the last save). Work on copies.
 - Functions come from a fixed set (see `vi-scripter --help`); `copy` reuses anything from another VI.
 - Case structures: cannot add or switch cases. No `replace`.
 - After `rename`, `set` and `get` still need the old name.

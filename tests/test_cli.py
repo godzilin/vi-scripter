@@ -48,7 +48,7 @@ class Config(unittest.TestCase):
 
 
 class Protocol(unittest.TestCase):
-    def answer(self, status):
+    def answer(self, status, reply=None):
         """Run cli.call against a fake agent that replies with the given status."""
         with tempfile.TemporaryDirectory() as tmp:
             rpc = Path(tmp) / "rpc"
@@ -60,7 +60,7 @@ class Protocol(unittest.TestCase):
                     time.sleep(0.01)
                 lines = request.read_text().splitlines()
                 request.unlink()
-                (rpc / "res.txt").write_text(f"{lines[1]}\nEND {status} {lines[0]}\n")
+                (rpc / "res.txt").write_text(f"{reply or lines[1]}\nEND {status} {lines[0]}\n")
 
             thread = threading.Thread(target=agent)
             thread.start()
@@ -68,6 +68,11 @@ class Protocol(unittest.TestCase):
             code = cli.call({"dir": Path(tmp)}, [["state", "C:\\x.vi"]], out)
             thread.join()
         return code, out.getvalue()
+
+    def test_exported_files_become_local_paths(self):
+        code, out = self.answer("ok", "@out/a_1/vid.png")
+        self.assertEqual(code, 0)
+        self.assertTrue(Path(out.strip()).parts[-3:] == ("out", "a_1", "vid.png"), out)
 
     def test_status_becomes_exit_code(self):
         self.assertEqual(self.answer("ok"), (0, "state\tC:\\x.vi\n"))

@@ -37,6 +37,9 @@ OPS = {
     "set": (3, 3, (0,), "VI CONTROL VALUE", "set a front panel control"),
     "get": (2, 2, (0,), "VI CONTROL", "read a front panel control or indicator"),
     "run": (1, 2, (0,), "VI [SECONDS]", "run the VI, abort after SECONDS (default 30)"),
+    "image": (1, 2, (0,), "VI [diagram|panel]", "export PNG images, print their paths"),
+    "describe": (1, 1, (0,), "VI", "description, controls, indicators, data types, SubVIs"),
+    "revert": (1, 1, (0,), "VI", "drop unsaved changes"),
     "doctor": (0, 0, (), "", "check LabVIEW and the scripting VIs"),
 }
 PIECES = ("add subtract multiply divide increment greater less equal and not select index-array "
@@ -206,6 +209,8 @@ def call(config, ops, out=sys.stdout):
     if not wait(answered, 60 + limit):
         raise UsageError("no answer from the agent (is a dialog open in LabVIEW?)")
     for line in lines[:-1]:
+        if line.startswith("@out/"):
+            line = str(config["dir"].joinpath(*line[1:].split("/")))
         print(line, file=out)
     return 0 if lines[-1].split()[1] == "ok" else 1
 
