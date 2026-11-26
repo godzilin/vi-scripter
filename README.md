@@ -1,0 +1,82 @@
+# vi-scripter
+
+Build, edit and run block diagrams from the command line, for use with LabVIEW™ software.
+Made for AI agents and scripts.
+
+```sh
+vi-scripter new 'C:\work\demo.vi'
+vi-scripter add 'C:\work\demo.vi' multiply 300 200
+vi-scripter create control 'C:\work\demo.vi' x
+```
+
+**Using an AI agent? Give it [AGENTS.md](AGENTS.md).**
+
+## What it does
+- Read objects, terminals and wires.
+- Create, wire, move and delete: controls, constants, indicators, SubVIs, common functions, loops.
+- Save, run, set inputs and read outputs.
+
+`vi-scripter --help` lists every command.
+
+## Requirements
+- LabVIEW™ software 2026 or newer on Windows, with VI Scripting enabled
+  (*Tools > Options > VI Server > Show VI Scripting functions*).
+- Python 3.8 or newer.
+
+## Install
+```sh
+git clone https://github.com/godzilin/vi-scripter
+cd vi-scripter
+pip install .
+```
+
+### LabVIEW on this computer (Windows)
+Nothing to configure. Check it with:
+```sh
+vi-scripter doctor
+```
+
+### LabVIEW in a Windows VM or another machine
+Both sides must see one shared folder.
+
+```sh
+vi-scripter config dir=/path/to/share/vi-scripter 'guest_dir=Z:\vi-scripter'
+vi-scripter setup
+```
+Then start the agent on Windows, with the user logged in:
+```bat
+powershell -ExecutionPolicy Bypass -File Z:\vi-scripter\agent.ps1
+```
+For libvirt VMs it can start by itself:
+```sh
+vi-scripter config "start=python3 $PWD/contrib/libvirt_start.py VM_NAME WINDOWS_USER"
+```
+Paths given to commands are always **as Windows sees them**.
+
+## Security
+Anyone who can write in the working folder can edit and **run** code as the Windows user.
+Do not share that folder with people you do not trust.
+
+## Limits
+- No undo. Work on copies.
+- Functions come from a fixed set (see `vi-scripter --help`); `copy` reuses anything from another VI.
+- Case structures: cannot add or switch cases. No `replace`.
+- After `rename`, `set` and `get` still need the old name.
+- Linux or macOS LabVIEW is not supported (it has no COM).
+
+## Tests
+```sh
+python -m unittest discover tests   # no LabVIEW needed
+python tests/e2e.py                 # against your LabVIEW
+```
+
+## License
+Free to use, modify and share for **noncommercial** purposes, keeping the credit:
+[PolyForm Noncommercial 1.0.0](LICENSE). Commercial redistribution is prohibited.
+
+LabVIEW™ is a trademark of National Instruments. Neither godzilin, nor any software programs or
+other goods or services offered by godzilin, are affiliated with, endorsed by, or sponsored by
+National Instruments.
+
+Copyright © 2026 National Instruments Corporation. All Rights Reserved.
+(Notice required by NI for applications built with its software; it covers NI's software, not this code.)

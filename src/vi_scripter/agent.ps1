@@ -1,0 +1,321 @@
+# vi-scripter agent: runs on the Windows machine that has LabVIEW, as the logged-in user.
+# It reads requests from <Dir>\rpc\req.txt and drives LabVIEW through COM.
+# Keep this file ASCII: Windows PowerShell reads BOM-less files as ANSI.
+param([string]$Dir = $PSScriptRoot)
+
+Add-Type -AssemblyName Microsoft.VisualBasic
+$ErrorActionPreference = 'Stop'
+$viDir = Join-Path $Dir 'vi'
+$rpc = Join-Path $Dir 'rpc'
+$refs = @{}
+$lv = $null
+$created = $false
+$mutex = New-Object System.Threading.Mutex($true, ('vi-scripter' + ($Dir.ToLower() -replace '[^a-z0-9]', '_')), [ref]$created)
+if (-not $created) { exit }
+
+# The leading comma stops PowerShell from unrolling one-element arrays.
+function Call($o, $n, $a) { $r = [Microsoft.VisualBasic.Interaction]::CallByName($o, $n, [Microsoft.VisualBasic.CallType]::Method, [object[]]$a); , $r }
+function Prop($o, $n) { [Microsoft.VisualBasic.Interaction]::CallByName($o, $n, [Microsoft.VisualBasic.CallType]::Get, [object[]]@()) }
+
+function App {
+    if ($script:lv) {
+        try { [void](Prop $script:lv 'Version'); return $script:lv } catch { $script:refs.Clear() }
+    }
+    $script:lv = [Activator]::CreateInstance([Type]::GetTypeFromProgID('LabVIEW.Application'))
+    return $script:lv
+}
+
+# [string] strips the PSObject wrapper that cmdlets add; COM rejects it.
+function Vi([string]$path) {
+    $app = App
+    if ($refs.ContainsKey($path)) {
+        try { [void](Prop $refs[$path] 'ExecState'); return $refs[$path] } catch { $refs.Remove($path) }
+    }
+    if (-not (Test-Path -LiteralPath $path)) { throw "file not found: $path" }
+    # Holding the reference keeps the VI, and its unsaved edits, in memory.
+    $refs[$path] = Call $app 'GetVIReference' @($path)
+    return $refs[$path]
+}
+
+function RunVi($vi, $seconds) {
+    if ((Prop $vi 'ExecState') -eq 0) { throw 'the VI is broken (broken run arrow)' }
+    [void](Call $vi 'Run' @($true))
+    $end = (Get-Date).AddSeconds($seconds)
+    Start-Sleep -Milliseconds 50
+    while ((Prop $vi 'ExecState') -gt 1) {
+        if ((Get-Date) -gt $end) { [void](Call $vi 'Abort' @()); throw "timeout after ${seconds}s, VI aborted" }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
+# Runs one of the scripting VIs against a target VI. $numbers feeds its "input string" control.
+function Server($name, $target, $numbers, $inputs = @{}) {
+    [void](Vi $target)
+    $s = Vi (Join-Path $viDir "viscripter_$name.vi")
+    [void](Call $s 'SetControlValue' @('vi path', [string]$target))
+    if ($null -ne $numbers) { [void](Call $s 'SetControlValue' @('input string', [string]$numbers)) }
+    foreach ($k in $inputs.Keys) { [void](Call $s 'SetControlValue' @($k, $inputs[$k])) }
+    RunVi $s 30
+    foreach ($n in 'error out', 'error out 2') {
+        try { $e = Call $s 'GetControlValue' @($n) } catch { continue }
+        if ($e[0]) { throw "$name error $($e[1]): $($e[2] -replace '<[^>]*>|\s+', ' ')" }
+    }
+    return $s
+}
+
+function Get-Objects($target) {
+    $s = Server 'Objects' $target $null
+    $c = Call $s 'GetControlValue' @('Array'); $p = Call $s 'GetControlValue' @('Array 2')
+    if ($c.Length -eq 0) { throw "cannot read $target" }
+    for ($i = 0; $i -lt $c.Length; $i++) { "$i`t$($c[$i])`t$($p[$i][0])`t$($p[$i][1])" }
+}
+
+function Get-Terms($target) {
+    $s = Server 'Terms' $target $null
+    $c = Call $s 'GetControlValue' @('Array'); $p = Call $s 'GetControlValue' @('Array 2'); $n = Call $s 'GetControlValue' @('Nombre')
+    $src = Call $s 'GetControlValue' @('Array 3'); $wire = Call $s 'GetControlValue' @('Array 4')
+    for ($i = 0; $i -lt $c.Length; $i++) {
+        $way = if ($src[$i]) { 'out' } else { 'in' }
+        $w = if ($wire[$i]) { "w$($wire[$i])" } else { '-' }
+        "$i`t$($c[$i])`t$($p[$i][0])`t$($p[$i][1])`t$way`t$w`t$($n[$i])"
+    }
+}
+
+function Assert-Index($list, $idx, $what) {
+    if ([int]$idx -lt 0 -or [int]$idx -ge $list.Count) { throw "$what $idx out of range (0..$($list.Count-1))" }
+}
+
+# Class of object $idx, as listed by Get-Objects.
+function Get-Kind($list, $idx) {
+    Assert-Index $list $idx 'object'
+    return $list[[int]$idx].Split("`t")[1]
+}
+
+function Move-Object($target, $idx, $x, $y) {
+    $wx = [int]$x; $wy = [int]$y
+    Assert-Index @(Get-Objects $target) $idx 'object'
+    for ($try = 1; $try -le 4; $try++) {
+        [void](Server 'Move' $target "$idx $wx $wy")
+        $f = @(Get-Objects $target)[[int]$idx].Split("`t")
+        if ([int]$f[2] -eq [int]$x -and [int]$f[3] -eq [int]$y) { return "ok $idx ($x,$y)" }
+        # Control terminals land short on the first write; repeating the same value fixes it.
+        if ($try -ge 2) { $wx += [int]$x - [int]$f[2]; $wy += [int]$y - [int]$f[3] }
+    }
+    throw "object $idx ended at ($($f[2]),$($f[3])), wanted ($x,$y)"
+}
+
+function Remove-Object($target, $idx) {
+    $o = @(Get-Objects $target)
+    if ((Get-Kind $o $idx) -like '*Diagram') { throw 'a diagram cannot be deleted' }
+    [void](Server 'Delete' $target "$idx 0 0")
+    $after = @(Get-Objects $target).Count
+    if ($after -ge $o.Count) { throw "nothing was deleted ($after objects)" }
+    "ok objects $($o.Count) -> $after"
+}
+
+function Add-SubVi($target, $sub, $x, $y) {
+    # A VI inside an .llb is not a file of its own: check the library instead.
+    if (-not (Test-Path -LiteralPath ($sub -replace '(?<=\.llb)\\.*$', ''))) { throw "file not found: $sub" }
+    if ($sub -eq $target) { throw 'a VI cannot contain itself' }
+    $isSub = { $_.Split("`t")[1] -eq 'SubVI' }
+    $before = @(Get-Objects $target | Where-Object $isSub).Count
+    [void](Server 'SubVi' $target '0 0 0' @{ path = [string]$sub; style = [uint32]0; location = [object[]]@([int]$x, [int]$y) })
+    $after = @(Get-Objects $target | Where-Object $isSub).Count
+    if ($after -le $before) { throw 'the SubVI was not created' }
+    "ok SubVI $before -> $after"
+}
+
+# Duplicates (or moves) object $idx of $source into diagram $diag of $target.
+function Put-Object($source, $idx, $target, $diag, $x, $y, $duplicate) {
+    $o = @(Get-Objects $source)
+    $kind = Get-Kind $o $idx
+    if ($kind -like '*Diagram') { throw 'a diagram cannot be copied' }
+    $before = @(Get-Objects $target)
+    $diagrams = @($before | Where-Object { $_.Split("`t")[1] -like '*Diagram' }).Count
+    if ([int]$diag -lt 0 -or [int]$diag -ge $diagrams) { throw "diagram $diag out of range (0..$($diagrams-1))" }
+    $key = { $f = $_.Split("`t"); "$($f[1])`t$($f[2])`t$($f[3])" }
+    $old = @($before | ForEach-Object $key)
+    [void](Server 'Copy' $source "$idx $diag 0" @{
+        'vi path 2' = [string]$target
+        'position' = [object[]]@([int]$x, [int]$y)
+        'Duplicate? (F)' = [bool]$duplicate })
+    $after = @(Get-Objects $target)
+    if ($duplicate -and $after.Count -le $before.Count) { throw 'nothing was copied' }
+    $new = @($after | Where-Object { $f = $_.Split("`t"); $f[1] -eq $kind -and $old -notcontains "$($f[1])`t$($f[2])`t$($f[3])" })
+    if ($new.Count -eq 0) { return "ok objects $($before.Count) -> $($after.Count)" }
+    $n = $new[0].Split("`t")
+    if ([int]$n[2] -ne [int]$x -or [int]$n[3] -ne [int]$y) { [void](Move-Object $target $n[0] $x $y) }
+    "ok $kind index $($n[0]) at ($x,$y), objects $($before.Count) -> $($after.Count)"
+}
+
+# Position of each piece on the block diagram of viscripter_Templates.vi.
+$pieces = @{
+    add = '121,198'; subtract = '255,198'; multiply = '388,198'; divide = '521,198'; increment = '655,198'
+    greater = '788,198'; less = '922,198'; equal = '1055,198'
+    and = '119,301'; not = '255,301'; select = '384,295'; 'index-array' = '515,296'; 'build-array' = '649,305'
+    'array-size' = '782,298'; wait = '916,293'; concat = '1049,301'
+    number = '125,393'; string = '258,393'; boolean = '390,395'; bundle = '515,394'; unbundle = '649,394'
+    while = '131,495'; for = '398,495'; case = '665,495'
+}
+
+function Add-Piece($target, $name, $x, $y, $diag) {
+    if (-not $pieces.ContainsKey($name)) { throw "unknown piece: $name. Available: $(($pieces.Keys | Sort-Object) -join ' ')" }
+    $source = Join-Path $viDir 'viscripter_Templates.vi'
+    $hit = @(Get-Objects $source | Where-Object { $f = $_.Split("`t"); "$($f[2]),$($f[3])" -eq $pieces[$name] -and $f[1] -notmatch '(Terminal|Diagram|Tunnel)$' })
+    if ($hit.Count -ne 1) { throw "viscripter_Templates.vi changed: $($hit.Count) objects at $($pieces[$name])" }
+    Put-Object $source $hit[0].Split("`t")[0] $target $diag $x $y $true
+}
+
+function Set-Constant($target, $idx, $text) {
+    $kind = Get-Kind @(Get-Objects $target) $idx
+    if ($kind -notlike '*Constant') { throw "object $idx is a $kind, not a constant" }
+    if ($kind -like '*String*') { $v = [string]$text }
+    elseif ($kind -like '*Boolean*') { $v = [bool]::Parse($text) }
+    elseif ($kind -like '*Numeric*') { $v = [double]::Parse($text, [Globalization.CultureInfo]::InvariantCulture) }
+    else { throw "unsupported constant type: $kind" }
+    [void](Server 'Value' $target "$idx 0 0" @{ Value = $v })
+    'ok'
+}
+
+function Rename-Control($target, $idx, $name) {
+    $kind = Get-Kind @(Get-Objects $target) $idx
+    if ($kind -ne 'ControlTerminal') { throw "object $idx is a $kind; only controls and indicators can be renamed" }
+    [void](Server 'Rename' $target "$idx 0 0" @{ 'Label.Text' = [string]$name })
+    if (-not (@(Get-Terms $target) | Where-Object { $_.Split("`t")[6] -ceq $name })) { throw 'the label did not change' }
+    'ok'
+}
+
+# A terminal is given as its index, its name, or name@X,Y (the closest match; the name may be empty).
+function Find-Terminal($t, $spec, $way, $free) {
+    if ($spec -match '^\d+$') { Assert-Index $t $spec 'terminal'; return [int]$spec }
+    $name = $spec; $at = $null
+    if ($spec -match '^(.*)@(-?\d+),(-?\d+)$') { $name = $matches[1]; $at = @([int]$matches[2], [int]$matches[3]) }
+    $found = @($t | Where-Object { $f = $_.Split("`t"); $f[6] -ceq $name -and $f[4] -eq $way -and (-not $free -or $f[5] -eq '-') })
+    $kind = if ($free) { "free $way" } else { $way }
+    if ($found.Count -eq 0) { throw "no $kind terminal named '$name'" }
+    if ($at) {
+        $found = @($found | Sort-Object { $f = $_.Split("`t"); [math]::Pow([int]$f[2] - $at[0], 2) + [math]::Pow([int]$f[3] - $at[1], 2) })
+    } elseif ($found.Count -gt 1) {
+        $list = ($found | ForEach-Object { $f = $_.Split("`t"); "$($f[0]) at $($f[2]),$($f[3])" }) -join '; '
+        throw "'$name' is ambiguous ($list): use an index or $name@LEFT,TOP"
+    }
+    return [int]$found[0].Split("`t")[0]
+}
+
+function Connect-Terminals($target, $src, $sink) {
+    $t = @(Get-Terms $target)
+    $src = Find-Terminal $t $src 'out' $false
+    $sink = Find-Terminal $t $sink 'in' $true
+    $a = $t[[int]$src].Split("`t"); $b = $t[[int]$sink].Split("`t")
+    if ($a[4] -ne 'out') { throw "terminal $src is not an output" }
+    if ($b[4] -ne 'in') { throw "terminal $sink is not an input" }
+    if ($b[5] -ne '-') { throw "input $sink already has wire $($b[5])" }
+    [void](Server 'Wire' $target "$src $sink 0")
+    $t = @(Get-Terms $target)
+    $a = $t[[int]$src].Split("`t"); $b = $t[[int]$sink].Split("`t")
+    if ($a[5] -eq '-' -or $a[5] -ne $b[5]) { throw 'no wire was created (incompatible types?)' }
+    "ok wire $($a[5]): $src -> $sink"
+}
+
+function New-Terminal($kind, $target, $idx) {
+    $map = @{ control = 'CreateControl'; constant = 'CreateConstant'; indicator = 'CreateIndicator' }
+    if (-not $map.ContainsKey($kind)) { throw 'kind must be control, constant or indicator' }
+    # Indicators read outputs; controls and constants feed unwired inputs.
+    $way = if ($kind -eq 'indicator') { 'out' } else { 'in' }
+    $idx = Find-Terminal @(Get-Terms $target) $idx $way ($way -eq 'in')
+    $before = @(Get-Objects $target).Count
+    [void](Server $map[$kind] $target "$idx 0 0")
+    $after = @(Get-Objects $target).Count
+    if ($after -le $before) { throw "nothing was created ($before objects)" }
+    "ok objects $before -> $after"
+}
+
+function Set-Control($target, $name, $text) {
+    $vi = Vi $target
+    $old = Call $vi 'GetControlValue' @([string]$name)
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    if ($old -is [string]) { $new = [string]$text }
+    elseif ($old -is [bool]) { $new = [bool]::Parse($text) }
+    elseif ($old -is [array]) { throw 'set does not support arrays or clusters' }
+    else { $new = [Convert]::ChangeType([double]::Parse($text, $inv), $old.GetType()) }
+    [void](Call $vi 'SetControlValue' @([string]$name, $new))
+    'ok'
+}
+
+function Format-Value($v) {
+    if ($v -is [array]) { return (@($v | ForEach-Object { Format-Value $_ }) -join "`t") }
+    return [Convert]::ToString($v, [Globalization.CultureInfo]::InvariantCulture)
+}
+
+function New-Vi($path) {
+    if ($path -notlike '*.vi') { throw 'the new file must end in .vi' }
+    if (Test-Path -LiteralPath $path) { throw "file already exists: $path" }
+    $folder = Split-Path -Parent $path
+    if ($folder -and -not (Test-Path -LiteralPath $folder)) { [void](New-Item -ItemType Directory -Path $folder) }
+    Copy-Item -LiteralPath (Join-Path $viDir 'viscripter_Blank.vi') -Destination $path
+    'ok'
+}
+
+function Test-Setup {
+    $app = App
+    "LabVIEW $(Prop $app 'Version')"
+    $bad = 0
+    foreach ($f in Get-ChildItem -LiteralPath $viDir -Filter 'viscripter_*.vi') {
+        if ($f.Name -match 'Templates|Blank') { continue }
+        try { $state = Prop (Vi $f.FullName) 'ExecState' } catch { $state = 0 }
+        if ($state -eq 0) { "broken: $($f.Name)"; $bad++ }
+    }
+    if ($bad) { throw "$bad scripting VIs do not load or are broken" }
+    'ok'
+}
+
+function Invoke-Op($a) {
+    switch ($a[0]) {
+        'new'     { New-Vi $a[1] }
+        'objects' { Get-Objects $a[1] }
+        'terms'   { Get-Terms $a[1] }
+        'move'    { Move-Object $a[1] $a[2] $a[3] $a[4] }
+        'delete'  { Remove-Object $a[1] $a[2] }
+        'cleanup' { [void](Server 'Cleanup' $a[1] '0 0 0'); 'ok' }
+        'wire'    { Connect-Terminals $a[1] $a[2] $a[3] }
+        'create'  { New-Terminal $a[1] $a[2] $a[3] }
+        'subvi'   { Add-SubVi $a[1] $a[2] $a[3] $a[4] }
+        'add'     { $d = 0; if ($a.Count -gt 5) { $d = $a[5] }; Add-Piece $a[1] $a[2] $a[3] $a[4] $d }
+        'copy'    { $d = 0; if ($a.Count -gt 6) { $d = $a[6] }; Put-Object $a[1] $a[2] $a[3] $d $a[4] $a[5] $true }
+        'into'    { Put-Object $a[1] $a[2] $a[1] $a[3] $a[4] $a[5] $false }
+        'value'   { Set-Constant $a[1] $a[2] $a[3] }
+        'rename'  { Rename-Control $a[1] $a[2] $a[3] }
+        'open'    { [void](Call (Vi $a[1]) 'OpenFrontPanel' @($true, 1)); 'ok' }
+        'close'   { try { [void](Call (Vi $a[1]) 'CloseFrontPanel' @()) } catch { }; $refs.Remove($a[1]); 'ok' }
+        'save'    { [void](Call (Vi $a[1]) 'SaveInstrument' @()); 'ok' }
+        'state'   { @('broken', 'ok', 'running (top level)', 'running')[[int](Prop (Vi $a[1]) 'ExecState')] }
+        'set'     { Set-Control $a[1] $a[2] $a[3] }
+        'get'     { Format-Value (Call (Vi $a[1]) 'GetControlValue' @([string]$a[2])) }
+        'run'     { $t = 30; if ($a.Count -gt 2) { $t = [int]$a[2] }; RunVi (Vi $a[1]) $t; 'ok' }
+        'doctor'  { Test-Setup }
+        default   { throw "unknown command: $($a[0])" }
+    }
+}
+
+[void](New-Item -ItemType Directory -Force -Path $rpc)
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$request = Join-Path $rpc 'req.txt'
+while ($true) {
+    if (-not (Test-Path -LiteralPath $request)) { Start-Sleep -Milliseconds 100; continue }
+    try {
+        $lines = @([IO.File]::ReadAllLines($request, $utf8))
+        Remove-Item -LiteralPath $request
+    } catch { Start-Sleep -Milliseconds 100; continue }
+    $id = $lines[0]; $out = New-Object System.Collections.ArrayList; $status = 'ok'
+    if ($id -eq 'quit') { break }
+    foreach ($line in ($lines | Select-Object -Skip 1)) {
+        try { foreach ($r in @(Invoke-Op ($line.Split("`t")))) { [void]$out.Add([string]$r) } }
+        catch {
+            $m = $_.Exception; while ($m.InnerException) { $m = $m.InnerException }
+            [void]$out.Add("ERROR [$($line -replace "`t", ' ')]: $($m.Message)"); $status = 'fail'; break
+        }
+    }
+    [void]$out.Add("END $status $id")
+    [IO.File]::WriteAllLines((Join-Path $rpc 'res.tmp'), [string[]]$out.ToArray(), $utf8)
+    Move-Item -Force -LiteralPath (Join-Path $rpc 'res.tmp') -Destination (Join-Path $rpc 'res.txt')
+}

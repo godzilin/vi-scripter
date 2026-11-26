@@ -1,0 +1,101 @@
+"""End to end test against a real LabVIEW. Builds a VI from nothing, runs it and checks the result.
+
+    python tests/e2e.py
+"""
+import ntpath
+import shutil
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from vi_scripter import cli  # noqa: E402
+
+config = cli.load_config()
+run_id = "e2e_" + uuid.uuid4().hex[:8]
+local_folder = config["dir"] / run_id
+folder = ntpath.join(config.get("guest_dir") or str(config["dir"]), run_id)
+main_vi = ntpath.join(folder, f"{run_id}.vi")
+sub_vi = ntpath.join(folder, f"{run_id}_sub.vi")
+
+
+def lv(*args, fails=False):
+    done = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv.pop(1)); "
+                           "from vi_scripter.cli import run; run()", sys.path[0], *map(str, args)],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if (done.returncode != 0) != fails:
+        raise AssertionError(f"vi-scripter {' '.join(map(str, args))} -> {done.returncode}\n"
+                             f"{done.stdout}{done.stderr}")
+    return done.stdout.strip()
+
+
+def rows(command, vi):
+    return [line.split("\t") for line in lv(command, vi).splitlines()]
+
+
+def index(command, vi, **want):
+    columns = {"kind": 1, "x": 2, "y": 3, "way": 4, "wire": 5, "name": 6}
+    for row in rows(command, vi):
+        if all(row[columns[k]] == str(v) for k, v in want.items()):
+            return row[0]
+    raise AssertionError(f"no {command} row with {want}")
+
+
+def check():
+    lv("doctor")
+    lv("new", main_vi)
+    lv("new", main_vi, fails=True)
+
+    lv("add", main_vi, "multiply", 300, 200)
+    lv("create", "control", main_vi, "x")
+    lv("create", "control", main_vi, "y")
+    lv("create", "indicator", main_vi, "x*y")
+    lv("create", "control", main_vi, "x", fails=True)
+    lv("create", "control", main_vi, "nope", fails=True)
+    assert lv("state", main_vi) == "ok"
+    lv("set", main_vi, "x", 3)
+    lv("set", main_vi, "y", 4)
+    lv("run", main_vi)
+    assert lv("get", main_vi, "x*y") == "12"
+
+    lv("wire", main_vi, "x", "y", fails=True)
+    lv("delete", main_vi, 0, fails=True)
+    lv("move", main_vi, 999, 0, 0, fails=True)
+    wires = len([r for r in rows("objects", main_vi) if r[1] == "Wire"])
+    lv("delete", main_vi, index("objects", main_vi, kind="Wire"))
+    assert len([r for r in rows("objects", main_vi) if r[1] == "Wire"]) == wires - 1
+
+    lv("add", main_vi, "add", 600, 100)
+    lv("wire", main_vi, "x*y", "x@600,100")
+    lv("add", main_vi, "number", 600, 400)
+    lv("wire", main_vi, "@600,400", "y@600,100")
+    lv("add", main_vi, "number", 100, 400)
+    lv("value", main_vi, index("objects", main_vi, kind="DigitalNumericConstant"), 2.5)
+    lv("add", main_vi, "while", 100, 500)
+    lv("into", main_vi, index("objects", main_vi, kind="DigitalNumericConstant"), 1, 150, 550)
+    lv("add", main_vi, "increment", 200, 550, 1)
+
+    lv("new", sub_vi)
+    lv("subvi", main_vi, sub_vi, 500, 200)
+    lv("copy", main_vi, index("objects", main_vi, kind="SubVI"), main_vi, 500, 300)
+    control = index("objects", main_vi, kind="ControlTerminal")
+    lv("move", main_vi, control, 50, 50)
+    lv("rename", main_vi, control, "Renamed")
+    assert any(row[6] == "Renamed" for row in rows("terms", main_vi))
+
+    lv("cleanup", main_vi)
+    lv("save", main_vi)
+
+
+try:
+    check()
+    print("all ok")
+finally:
+    for vi in (main_vi, sub_vi):
+        try:
+            lv("close", vi)
+        except AssertionError:
+            pass
+    shutil.rmtree(local_folder, ignore_errors=True)
