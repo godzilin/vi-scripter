@@ -23,6 +23,7 @@ array_vi = ntpath.join(folder, f"{run_id}_array.vi")
 pieces_vi = ntpath.join(folder, f"{run_id}_pieces.vi")
 adder_vi = ntpath.join(folder, f"{run_id}_adder.vi")
 user_vi = ntpath.join(folder, f"{run_id}_user.vi")
+check_vi = ntpath.join(folder, f"{run_id}_check.vi")
 
 
 def lv(*args, fails=False):
@@ -159,6 +160,20 @@ def sub_vi_with_pane():
     assert lv("get", user_vi, "x+y") == "42"
 
 
+def diagnosis():
+    lv("new", check_vi)
+    lv("add", check_vi, "add", 300, 200)
+    lv("create", "control", check_vi, "x")
+    report = lv("check", check_vi)
+    assert report.startswith("state\tbroken") and report.endswith("\ty") and "wire " not in report, report
+    lv("create", "control", check_vi, "y")
+    assert lv("check", check_vi) == "state\tok"
+    lv("add", check_vi, "while", 500, 100)
+    report = lv("check", check_vi)
+    lines = report.splitlines()
+    assert lines[0] == "state\tbroken" and len(lines) == len(set(lines)), report
+
+
 def every_piece():
     """Each name that add accepts must produce an object."""
     lv("new", pieces_vi)
@@ -172,10 +187,11 @@ def every_piece():
 try:
     check()
     sub_vi_with_pane()
+    diagnosis()
     every_piece()
     print("all ok")
 finally:
-    for vi in (main_vi, sub_vi, array_vi, pieces_vi, adder_vi, user_vi):
+    for vi in (main_vi, sub_vi, array_vi, pieces_vi, adder_vi, user_vi, check_vi):
         for command in ("revert", "close"):
             try:
                 lv(command, vi)

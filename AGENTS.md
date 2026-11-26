@@ -92,6 +92,8 @@ Comment the VIs you create, briefly, above the code it explains.
 3. `add`, `subvi`, `copy`, `into`.
 4. `create` controls and indicators, `wire`.
 5. `state` must say `ok` before `run`. `broken` is normal while required inputs are unwired.
+   If it stays broken, `check VI` lists loose wires (delete them) and unwired inputs (many are
+   optional, such as `error in`; a While loop needs its stop terminal wired).
 6. `set`, `run`, `get` to check the result.
 7. `cleanup`, `save`.
 

@@ -43,6 +43,7 @@ OPS = {
     "image": (1, 2, (0,), "VI [diagram|panel]", "export PNG images, print their paths"),
     "describe": (1, 1, (0,), "VI", "description, controls, indicators, data types, SubVIs"),
     "document": (2, 2, (0,), "VI TEXT", "write the VI description (shown in context help)"),
+    "check": (1, 1, (0,), "VI", "why is it broken: loose wires and unwired inputs"),
     "revert": (1, 1, (0,), "VI", "drop unsaved changes"),
     "show": (0, 1, (0,), "[VI]", "visible mode: watch the diagram being built"),
     "hide": (0, 0, (), "", "back to headless (default)"),

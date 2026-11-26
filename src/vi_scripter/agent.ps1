@@ -515,6 +515,34 @@ function Get-Description($target) {
     }
 }
 
+# Why a VI is broken, as far as the diagram shows it: loose wires and unwired inputs.
+function Test-Diagram($target) {
+    "state`t$(@('broken', 'ok', 'running (top level)', 'running')[[int](Prop (Vi $target) 'ExecState')])"
+    $terms = @(Get-Terms $target)
+    $wires = @{}
+    foreach ($line in $terms) {
+        $f = $line.Split("`t")
+        if ($f[5] -eq '-') { continue }
+        $id = $f[5].Substring(1)
+        if (-not $wires.ContainsKey($id)) { $wires[$id] = @{ out = 0; in = 0 } }
+        $wires[$id][$f[4]]++
+    }
+    foreach ($id in $wires.Keys) {
+        if ($wires[$id]['out'] -eq 0) { "wire without source`t#$id" }
+        elseif ($wires[$id]['out'] -gt 1) { "wire with several sources`t#$id" }
+        elseif ($wires[$id]['in'] -eq 0) { "wire without destination`t#$id" }
+    }
+    foreach ($line in @(Get-Objects $target)) {
+        $f = $line.Split("`t")
+        if ($f[1] -eq 'Wire' -and -not $wires.ContainsKey($f[4])) { "loose wire`t#$($f[4])" }
+    }
+    # LabVIEW lists some structure terminals twice.
+    $terms | ForEach-Object {
+        $f = $_.Split("`t")
+        if ($f[4] -eq 'in' -and $f[5] -eq '-') { "unwired input`t#$($f[7])`t$($f[1])`t$($f[2]),$($f[3])`t$($f[6])" }
+    } | Select-Object -Unique
+}
+
 function New-Vi($path) {
     if ($path -notlike '*.vi') { throw 'the new file must end in .vi' }
     if (Test-Path -LiteralPath $path) { throw "file already exists: $path" }
@@ -584,6 +612,7 @@ function Invoke-Op($a) {
         'run'     { $t = 30; if ($a.Count -gt 2) { $t = [int]$a[2] }; RunVi (Vi $a[1]) $t; 'ok' }
         'image'    { $w = 'diagram'; if ($a.Count -gt 2) { $w = $a[2] }; Export-Image $a[1] $w }
         'describe' { Get-Description $a[1] }
+        'check'    { Test-Diagram $a[1] }
         'document' { [Microsoft.VisualBasic.Interaction]::CallByName((Vi $a[1]), 'Description', [Microsoft.VisualBasic.CallType]::Let, [object[]]@([string]$a[2])); 'ok' }
         'revert'   { [void](Call (Vi $a[1]) 'Revert' @()); 'ok' }
         'quit'    {
