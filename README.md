@@ -9,11 +9,22 @@ vi-scripter add 'C:\work\demo.vi' multiply 300 200
 vi-scripter create control 'C:\work\demo.vi' x
 ```
 
-**Using an AI agent?** Add it as an MCP server, for example with Claude Code:
-```sh
-claude mcp add vi-scripter -- vi-scripter mcp
-```
-Or let the agent use the command line and give it [AGENTS.md](AGENTS.md).
+## Let your AI agent install it
+Paste this into an agent that can run commands (Claude Code, or the Code tab of the Claude app):
+
+> Install vi-scripter from https://github.com/godzilin/vi-scripter following "Steps for the agent" in its README.
+
+### Steps for the agent
+1. Find the installed LabVIEW version (the year).
+2. From the latest [release](https://github.com/godzilin/vi-scripter/releases/latest), take the zip
+   ending in `-labview<year>.zip` and run `python -m pip install <zip URL>`.
+3. If LabVIEW is in a VM or another machine, configure it (see below) and run `vi-scripter setup`.
+4. Run `vi-scripter install` (adds the MCP server to the Claude app and Claude Code).
+5. Run `vi-scripter doctor`. If it fails, check that VI Scripting is enabled in LabVIEW.
+6. Tell the user to restart the Claude app or start a new session.
+
+By hand it is the same: `pip install .`, `vi-scripter install`. Without MCP, give the agent
+[AGENTS.md](AGENTS.md). The plain chat of the app and claude.ai cannot run the installation.
 
 ## What it does
 - Read objects, terminals and wires.

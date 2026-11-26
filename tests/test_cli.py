@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vi_scripter import cli, mcp  # noqa: E402
+from vi_scripter import cli, install, mcp  # noqa: E402
 
 
 class Parsing(unittest.TestCase):
@@ -105,6 +105,27 @@ class Mcp(unittest.TestCase):
             result = mcp.call_tool("vi_commands", {"commands": "nope"})
         self.assertTrue(result["isError"])
         self.assertIn("unknown command", result["content"][0]["text"])
+
+
+class Install(unittest.TestCase):
+    def test_keeps_other_servers_and_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "claude_desktop_config.json"
+            path.write_text('{"theme": "dark", "mcpServers": {"other": {"command": "x"}}}', encoding="utf-8")
+            install.add_to_app(Path(tmp))
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["theme"], "dark")
+            self.assertEqual(sorted(data["mcpServers"]), ["other", "vi-scripter"])
+            self.assertEqual(data["mcpServers"]["vi-scripter"]["args"], ["-m", "vi_scripter", "mcp"])
+            self.assertIn("other", path.with_name(path.name + ".bak").read_text(encoding="utf-8"))
+
+    def test_never_overwrites_a_broken_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "claude_desktop_config.json"
+            path.write_text("{not json", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                install.add_to_app(Path(tmp))
+            self.assertEqual(path.read_text(encoding="utf-8"), "{not json")
 
 
 if __name__ == "__main__":

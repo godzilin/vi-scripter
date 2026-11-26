@@ -83,6 +83,7 @@ def usage():
         f"  {'batch FILE|-':<42}one command per line, stop at the first failure",
         f"  {'config [dir=.. guest_dir=.. start=..]':<42}show or change the configuration",
         f"  {'setup':<42}copy the agent and VIs to the working folder",
+        f"  {'install [claude-app] [claude-code]':<42}register the MCP server in your Claude apps",
         f"  {'mcp':<42}run as an MCP server (stdio) for AI agents",
         f"  {'restart | stop':<42}restart or stop the agent (stop also closes a hidden LabVIEW)",
         "",
@@ -289,6 +290,9 @@ def main(argv):
         return 0 if argv else 2
     if argv[0] == "config":
         return configure(argv[1:])
+    if argv[0] == "install":
+        from . import install
+        return install.install(argv[1:] or install.TARGETS)
     if argv[0] == "mcp":
         from . import mcp
         return mcp.serve()
