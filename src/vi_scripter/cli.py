@@ -7,6 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import textwrap
 import time
 import uuid
 from contextlib import contextmanager
@@ -45,8 +46,15 @@ OPS = {
     "quit": (0, 1, (), "[force]", "close the hidden LabVIEW (keeps unsaved work unless force)"),
     "doctor": (0, 0, (), "", "check LabVIEW and the scripting VIs"),
 }
-PIECES = ("add subtract multiply divide increment greater less equal and not select index-array "
-          "build-array array-size wait concat number string boolean bundle unbundle while for case")
+PIECES = (
+    "add subtract multiply divide increment greater less equal and not select index-array "
+    "build-array array-size wait concat number string boolean bundle unbundle while for case "
+    "decrement abs sqrt negate round quotient or xor not-equal greater-equal less-equal "
+    "equal-zero random tick-count string-length string-subset search-replace match-pattern "
+    "number-to-string string-to-number format-fraction format-string scan-string "
+    "replace-subset array-insert array-delete array-init array-search array-sort "
+    "array-reverse array-sum merge-errors dialog build-path to-double to-int32 "
+).split()
 
 
 class UsageError(Exception):
@@ -66,7 +74,7 @@ def usage():
         "IDX is an index from objects.",
         "SRC, SINK, TERM: an index from terms, a terminal name, or name@LEFT,TOP (closest match).",
         "DIAG is the n-th *Diagram object in objects (0 = top level).",
-        f"PIECE: {PIECES}",
+        *textwrap.wrap("PIECE: " + " ".join(PIECES), 96, break_on_hyphens=False),
     ]
     return "\n".join(lines)
 

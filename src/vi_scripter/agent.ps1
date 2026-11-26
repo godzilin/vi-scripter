@@ -313,6 +313,15 @@ $pieces = @{
     'array-size' = '782,298'; wait = '916,293'; concat = '1049,301'
     number = '125,393'; string = '258,393'; boolean = '390,395'; bundle = '515,394'; unbundle = '649,394'
     while = '131,495'; for = '398,495'; case = '665,495'
+    'decrement' = '1162,138'; 'abs' = '1262,138'; 'sqrt' = '1362,138'; 'negate' = '1462,138'
+    'round' = '1162,219'; 'quotient' = '1261,218'; 'or' = '1362,221'; 'xor' = '1460,221'
+    'not-equal' = '1162,299'; 'greater-equal' = '1262,299'; 'less-equal' = '1362,299'; 'equal-zero' = '1462,299'
+    'random' = '1164,378'; 'tick-count' = '1256,373'; 'string-length' = '1356,380'; 'string-subset' = '1456,373'
+    'search-replace' = '1156,453'; 'match-pattern' = '1256,453'; 'number-to-string' = '1356,453'; 'string-to-number' = '1456,453'
+    'format-fraction' = '1156,533'; 'format-string' = '1256,535'; 'scan-string' = '1356,531'; 'replace-subset' = '1456,541'
+    'array-insert' = '1156,613'; 'array-delete' = '1256,613'; 'array-init' = '1356,616'; 'array-search' = '1456,613'
+    'array-sort' = '129,686'; 'array-reverse' = '235,691'; 'array-sum' = '346,690'; 'merge-errors' = '449,693'
+    'dialog' = '556,686'; 'build-path' = '662,686'; 'to-double' = '772,697'; 'to-int32' = '880,697'
 }
 
 function Add-Piece($target, $name, $x, $y, $diag) {

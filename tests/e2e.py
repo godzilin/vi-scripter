@@ -20,6 +20,7 @@ folder = ntpath.join(config.get("guest_dir") or str(config["dir"]), run_id)
 main_vi = ntpath.join(folder, f"{run_id}.vi")
 sub_vi = ntpath.join(folder, f"{run_id}_sub.vi")
 array_vi = ntpath.join(folder, f"{run_id}_array.vi")
+pieces_vi = ntpath.join(folder, f"{run_id}_pieces.vi")
 
 
 def lv(*args, fails=False):
@@ -118,11 +119,22 @@ def check():
     assert f"control\t1\t{name}\t" in described and "array" in described, described
 
 
+def every_piece():
+    """Each name that add accepts must produce an object."""
+    lv("new", pieces_vi)
+    batch = local_folder / "pieces.txt"
+    batch.write_text("".join(
+        f"add '{pieces_vi}' {name} {100 + 160 * (i % 8)} {100 + 200 * (i // 8)}\n"
+        for i, name in enumerate(cli.PIECES)), encoding="utf-8")
+    assert lv("batch", batch).count("ok ") == len(cli.PIECES)
+
+
 try:
     check()
+    every_piece()
     print("all ok")
 finally:
-    for vi in (main_vi, sub_vi, array_vi):
+    for vi in (main_vi, sub_vi, array_vi, pieces_vi):
         for command in ("revert", "close"):
             try:
                 lv(command, vi)
