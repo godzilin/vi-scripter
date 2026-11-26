@@ -31,7 +31,7 @@ OPS = {
     "value": (3, 3, (0,), "VI IDX VALUE", "set a numeric, string or boolean constant"),
     "rename": (3, 3, (0,), "VI IDX NAME", "change the label of a control or indicator"),
     "open": (1, 1, (0,), "VI", "open the front panel"),
-    "close": (1, 1, (0,), "VI", "close the panel and release the VI"),
+    "close": (1, 1, (0,), "VI", "close the panel; unsaved changes stay in memory"),
     "save": (1, 1, (0,), "VI", "save to disk"),
     "state": (1, 1, (0,), "VI", "ok, broken or running"),
     "set": (3, 3, (0,), "VI CONTROL VALUE", "set a front panel control"),
@@ -40,6 +40,9 @@ OPS = {
     "image": (1, 2, (0,), "VI [diagram|panel]", "export PNG images, print their paths"),
     "describe": (1, 1, (0,), "VI", "description, controls, indicators, data types, SubVIs"),
     "revert": (1, 1, (0,), "VI", "drop unsaved changes"),
+    "show": (0, 1, (0,), "[VI]", "visible mode: watch the diagram being built"),
+    "hide": (0, 0, (), "", "back to headless (default)"),
+    "quit": (0, 1, (), "[force]", "close the hidden LabVIEW (keeps unsaved work unless force)"),
     "doctor": (0, 0, (), "", "check LabVIEW and the scripting VIs"),
 }
 PIECES = ("add subtract multiply divide increment greater less equal and not select index-array "
@@ -58,7 +61,7 @@ def usage():
         f"  {'batch FILE|-':<42}one command per line, stop at the first failure",
         f"  {'config [dir=.. guest_dir=.. start=..]':<42}show or change the configuration",
         f"  {'setup':<42}copy the agent and VIs to the working folder",
-        f"  {'restart | stop':<42}restart or stop the agent",
+        f"  {'restart | stop':<42}restart or stop the agent (stop also closes a hidden LabVIEW)",
         "",
         "IDX is an index from objects.",
         "SRC, SINK, TERM: an index from terms, a terminal name, or name@LEFT,TOP (closest match).",

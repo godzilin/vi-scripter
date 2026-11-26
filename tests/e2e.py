@@ -89,6 +89,10 @@ def check():
     lv("cleanup", main_vi)
     lv("save", main_vi)
 
+    lv("show", main_vi)
+    lv("add", main_vi, "divide", 1100, 100)
+    lv("hide")
+
     # wires through a structure
     lv("add", main_vi, "while", 900, 600)
     lv("add", main_vi, "increment", 980, 680, 2)
@@ -119,8 +123,9 @@ try:
     print("all ok")
 finally:
     for vi in (main_vi, sub_vi, array_vi):
-        try:
-            lv("close", vi)
-        except AssertionError:
-            pass
+        for command in ("revert", "close"):
+            try:
+                lv(command, vi)
+            except AssertionError:
+                pass
     shutil.rmtree(local_folder, ignore_errors=True)

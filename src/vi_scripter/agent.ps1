@@ -1,7 +1,7 @@
 # vi-scripter agent: runs on the Windows machine that has LabVIEW, as the logged-in user.
 # It reads requests from <Dir>\rpc\req.txt and drives LabVIEW through COM.
 # Keep this file ASCII: Windows PowerShell reads BOM-less files as ANSI.
-param([string]$Dir = $PSScriptRoot)
+param([string]$Dir = $PSScriptRoot, [int]$IdleSeconds = 300)
 
 Add-Type -AssemblyName Microsoft.VisualBasic
 $ErrorActionPreference = 'Stop'
@@ -9,9 +9,80 @@ $viDir = Join-Path $Dir 'vi'
 $rpc = Join-Path $Dir 'rpc'
 $refs = @{}
 $lv = $null
+$visible = Test-Path -LiteralPath (Join-Path $Dir 'visible')
+$shown = @{}
 $created = $false
 $mutex = New-Object System.Threading.Mutex($true, ('vi-scripter' + ($Dir.ToLower() -replace '[^a-z0-9]', '_')), [ref]$created)
 if (-not $created) { exit }
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ViScripterWindows {
+    delegate bool Each(IntPtr window, IntPtr extra);
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int max);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr window, bool altTab);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+
+    // Windows of a VI, found by file name so that any LabVIEW language works.
+    public static IntPtr[] OfVi(int target, string name) {
+        var found = new System.Collections.Generic.List<IntPtr>();
+        EnumWindows((window, extra) => {
+            uint process;
+            GetWindowThreadProcessId(window, out process);
+            if (process == (uint)target && IsWindowVisible(window)) {
+                var text = new System.Text.StringBuilder(512);
+                GetWindowText(window, text, 512);
+                var title = text.ToString();
+                if (title.StartsWith(name + " ") || title.Contains(":" + name + " ")) found.Add(window);
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
+
+    // Ctrl+E switches from the front panel to the block diagram. Keys are only sent if the
+    // window really got the focus, so they can never land in another program.
+    public static bool CtrlE(IntPtr window) {
+        ShowWindow(window, 9);
+        // Injecting an unassigned key lets a background process take focus and does nothing else.
+        // (A tap on Alt would open the menu, and then Ctrl+E would pick Edit.)
+        keybd_event(0xE8, 0, 0, UIntPtr.Zero);
+        keybd_event(0xE8, 0, 2, UIntPtr.Zero);
+        SetForegroundWindow(window);
+        if (GetForegroundWindow() != window) SwitchToThisWindow(window, true);
+        System.Threading.Thread.Sleep(400);
+        if (GetForegroundWindow() != window) return false;
+        keybd_event(0x11, 0, 0, UIntPtr.Zero);
+        keybd_event(0x45, 0, 0, UIntPtr.Zero);
+        keybd_event(0x45, 0, 2, UIntPtr.Zero);
+        keybd_event(0x11, 0, 2, UIntPtr.Zero);
+        return true;
+    }
+
+    // A hidden LabVIEW still owns a "visible" 0x0 window, so only windows with a size count.
+    public static int Visible(int target) {
+        int count = 0;
+        EnumWindows((window, extra) => {
+            uint process;
+            GetWindowThreadProcessId(window, out process);
+            Rect rect;
+            if (process == (uint)target && IsWindowVisible(window) && GetWindowRect(window, out rect)
+                && rect.Right > rect.Left && rect.Bottom > rect.Top) count++;
+            return true;
+        }, IntPtr.Zero);
+        return count;
+    }
+}
+'@
 
 # The leading comma stops PowerShell from unrolling one-element arrays.
 function Call($o, $n, $a) { $r = [Microsoft.VisualBasic.Interaction]::CallByName($o, $n, [Microsoft.VisualBasic.CallType]::Method, [object[]]$a); , $r }
@@ -45,6 +116,92 @@ function RunVi($vi, $seconds) {
     while ((Prop $vi 'ExecState') -gt 1) {
         if ((Get-Date) -gt $end) { [void](Call $vi 'Abort' @()); throw "timeout after ${seconds}s, VI aborted" }
         Start-Sleep -Milliseconds 100
+    }
+}
+
+# Visible mode: open the block diagram of each VI being edited and highlight what changed.
+function Get-ViWindows($target) {
+    $name = Split-Path -Leaf $target
+    @(Get-LabVIEWProcess | ForEach-Object { [ViScripterWindows]::OfVi($_.Id, $name) })
+}
+
+function Open-Diagram($target) {
+    if (@(Get-ViWindows $target).Count -ge 2) { return }
+    [void](Call (Vi $target) 'OpenFrontPanel' @($true, [int]1))
+    Start-Sleep -Milliseconds 500
+    $windows = @(Get-ViWindows $target)
+    if ($windows.Count -ne 1 -or -not [ViScripterWindows]::CtrlE($windows[0])) { return }
+    $end = (Get-Date).AddSeconds(5)
+    while (@(Get-ViWindows $target).Count -lt 2 -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }
+}
+
+function Show-Diagram($target, $at) {
+    if (-not $visible -or $target.StartsWith($viDir, [StringComparison]::OrdinalIgnoreCase)) { return }
+    try {
+        Open-Diagram $target
+        $shown[$target] = $true
+        if ($at) {
+            $list = @(Get-Objects $target)
+            for ($i = 0; $i -lt $list.Count; $i++) {
+                $f = $list[$i].Split("`t")
+                if ([int]$f[2] -eq [int]$at[0] -and [int]$f[3] -eq [int]$at[1] -and $f[1] -notmatch '(Diagram|Terminal|Wire)$') {
+                    [void](Server 'Show' $target "$i 0 0")
+                    break
+                }
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    } catch { }  # watching is a convenience: never fail the command because of it
+}
+
+function Set-Visible($on) {
+    $flag = Join-Path $Dir 'visible'
+    if ($on) { Set-Content -LiteralPath $flag -Value 1; $script:visible = $true }
+    else {
+        Remove-Item -LiteralPath $flag -ErrorAction SilentlyContinue
+        $script:visible = $false
+        foreach ($path in @($shown.Keys)) { try { [void](Call (Vi $path) 'CloseFrontPanel' @()) } catch { } }
+        $shown.Clear()
+    }
+    'ok'
+}
+
+function Test-Unsaved($path) {
+    try { return (Prop $refs[$path] 'VIModificationBitSet') -ne 0 } catch { return $false }
+}
+
+function Get-LabVIEWProcess {
+    $session = (Get-Process -Id $PID).SessionId
+    @(Get-Process LabVIEW -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })
+}
+
+# A LabVIEW started through COM has no window: without this it stays running until killed by hand.
+# Returns why it was left running, or nothing when it is closed.
+function Close-LabVIEW($force) {
+    $running = @(Get-LabVIEWProcess)
+    if ($running.Count -eq 0) { $script:lv = $null; $refs.Clear(); return }
+    $unsaved = @($refs.Keys | Where-Object { -not $_.StartsWith($viDir, [StringComparison]::OrdinalIgnoreCase) -and (Test-Unsaved $_) })
+    if (-not $force) {
+        if (@($running | Where-Object { [ViScripterWindows]::Visible($_.Id) -gt 0 }).Count) {
+            return 'LabVIEW has open windows'
+        }
+        if ($unsaved.Count) { return "unsaved changes in $($unsaved -join ', ')" }
+    } else {
+        # Reverting first avoids the "save changes?" dialog.
+        foreach ($path in $unsaved) { try { [void](Call $refs[$path] 'Revert' @()) } catch { } }
+    }
+    $app = App
+    $refs.Clear()
+    $shown.Clear()
+    try { [void](Call $app 'Quit' @()) } catch { }
+    $script:lv = $null
+    $app = $null
+    [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+    $end = (Get-Date).AddSeconds(20)
+    while (@(Get-LabVIEWProcess).Count -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 250 }
+    if (@(Get-LabVIEWProcess).Count) {
+        if (-not $force) { return 'LabVIEW did not close (is it asking to save changes?)' }
+        Get-LabVIEWProcess | Stop-Process -Force
     }
 }
 
@@ -336,6 +493,19 @@ function Test-Setup {
     'ok'
 }
 
+function Update-View($a) {
+    switch ($a[0]) {
+        'new'    { Show-Diagram $a[1] $null }
+        'create' { Show-Diagram $a[2] $null }
+        'add'    { Show-Diagram $a[1] @($a[3], $a[4]) }
+        'subvi'  { Show-Diagram $a[1] @($a[3], $a[4]) }
+        'copy'   { Show-Diagram $a[3] @($a[4], $a[5]) }
+        'into'   { Show-Diagram $a[1] @($a[4], $a[5]) }
+        'move'   { Show-Diagram $a[1] @($a[3], $a[4]) }
+        { $_ -in 'delete', 'wire', 'value', 'rename', 'cleanup' } { Show-Diagram $a[1] $null }
+    }
+}
+
 function Invoke-Op($a) {
     switch ($a[0]) {
         'new'     { New-Vi $a[1] }
@@ -353,7 +523,12 @@ function Invoke-Op($a) {
         'value'   { Set-Constant $a[1] $a[2] $a[3] }
         'rename'  { Rename-Control $a[1] $a[2] $a[3] }
         'open'    { [void](Call (Vi $a[1]) 'OpenFrontPanel' @($true, 1)); 'ok' }
-        'close'   { try { [void](Call (Vi $a[1]) 'CloseFrontPanel' @()) } catch { }; $refs.Remove($a[1]); 'ok' }
+        'close'   {
+            try { [void](Call (Vi $a[1]) 'CloseFrontPanel' @()) } catch { }
+            # A VI with unsaved changes stays loaded: keep its reference so quit can see it.
+            if (-not (Test-Unsaved $a[1])) { $refs.Remove($a[1]) }
+            'ok'
+        }
         'save'    { [void](Call (Vi $a[1]) 'SaveInstrument' @()); 'ok' }
         'state'   { @('broken', 'ok', 'running (top level)', 'running')[[int](Prop (Vi $a[1]) 'ExecState')] }
         'set'     { Set-Control $a[1] $a[2] $a[3] }
@@ -362,6 +537,13 @@ function Invoke-Op($a) {
         'image'    { $w = 'diagram'; if ($a.Count -gt 2) { $w = $a[2] }; Export-Image $a[1] $w }
         'describe' { Get-Description $a[1] }
         'revert'   { [void](Call (Vi $a[1]) 'Revert' @()); 'ok' }
+        'quit'    {
+            $why = Close-LabVIEW ($a.Count -gt 1 -and $a[1] -eq 'force')
+            if ($why) { throw "$why. Save, revert or close first, or use: quit force" }
+            'ok'
+        }
+        'show'    { Set-Visible $true; if ($a.Count -gt 1) { Show-Diagram $a[1] $null } }
+        'hide'    { Set-Visible $false }
         'doctor'  { Test-Setup }
         default   { throw "unknown command: $($a[0])" }
     }
@@ -370,16 +552,29 @@ function Invoke-Op($a) {
 [void](New-Item -ItemType Directory -Force -Path $rpc)
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $request = Join-Path $rpc 'req.txt'
+$last = Get-Date
+$checked = $false
 while ($true) {
-    if (-not (Test-Path -LiteralPath $request)) { Start-Sleep -Milliseconds 100; continue }
+    if (-not (Test-Path -LiteralPath $request)) {
+        if (-not $checked -and $lv -and ((Get-Date) - $last).TotalSeconds -ge $IdleSeconds) {
+            try { [void](Close-LabVIEW $false) } catch { }
+            $checked = $true
+        }
+        Start-Sleep -Milliseconds 100
+        continue
+    }
     try {
         $lines = @([IO.File]::ReadAllLines($request, $utf8))
         Remove-Item -LiteralPath $request
     } catch { Start-Sleep -Milliseconds 100; continue }
     $id = $lines[0]; $out = New-Object System.Collections.ArrayList; $status = 'ok'
-    if ($id -eq 'quit') { break }
+    if ($id -eq 'quit') { if ($lv) { try { [void](Close-LabVIEW $false) } catch { } }; break }
     foreach ($line in ($lines | Select-Object -Skip 1)) {
-        try { foreach ($r in @(Invoke-Op ($line.Split("`t")))) { [void]$out.Add([string]$r) } }
+        try {
+            $words = $line.Split("`t")
+            foreach ($r in @(Invoke-Op $words)) { if ($null -ne $r) { [void]$out.Add([string]$r) } }
+            Update-View $words
+        }
         catch {
             $m = $_.Exception; while ($m.InnerException) { $m = $m.InnerException }
             [void]$out.Add("ERROR [$($line -replace "`t", ' ')]: $($m.Message)"); $status = 'fail'; break
@@ -388,4 +583,6 @@ while ($true) {
     [void]$out.Add("END $status $id")
     [IO.File]::WriteAllLines((Join-Path $rpc 'res.tmp'), [string[]]$out.ToArray(), $utf8)
     Move-Item -Force -LiteralPath (Join-Path $rpc 'res.tmp') -Destination (Join-Path $rpc 'res.txt')
+    $last = Get-Date
+    $checked = $false
 }

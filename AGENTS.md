@@ -6,9 +6,20 @@ Follow these to edit LabVIEW VIs quickly and without breaking anything.
 1. **Work on a copy.** The only undo is `revert` (back to the last `save`). Never `save` over the user's original without permission.
 2. **`run` executes real code.** If the VI may drive hardware, write files or use the network,
    ask the user before running it.
-3. Nothing is on disk until `save`. `close` releases the VI and may drop unsaved changes.
+3. Nothing is on disk until `save`. `close` only closes the panel; `revert` is what discards changes.
 4. If a command answers "no answer from the agent", a dialog is probably open in LabVIEW.
    Ask the user to look. Do not retry in a loop.
+
+## When you are done
+Run `quit`. LabVIEW started by this tool has no window, so the user cannot close it. `quit` refuses
+to close it while there are unsaved changes or open windows; save or `revert` first. As a fallback it
+closes by itself after 5 idle minutes.
+
+## Headless or visible
+Default is **headless**: work until the result is ready, using `image` to check it yourself.
+If the user asks to watch, to see the windows or to see how it is built, run `show` first (with the
+VI if it exists). The block diagram then opens on their screen and each change is highlighted. It is
+slower. Run `hide` to go back. The mode is remembered between commands.
 
 ## The model
 - `objects VI` prints `index  class  left  top` for everything on the block diagram.

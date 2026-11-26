@@ -58,6 +58,14 @@ vi-scripter config "start=python3 $PWD/contrib/libvirt_start.py VM_NAME WINDOWS_
 ```
 Paths given to commands are always **as Windows sees them**.
 
+## Watch it work
+Headless by default. `vi-scripter show` opens each block diagram as it is edited and highlights the
+changes; `vi-scripter hide` goes back. With an AI agent, just ask to watch.
+
+## When you are done
+`vi-scripter quit` closes the hidden LabVIEW the tool started. It also closes after 5 idle minutes,
+unless there are unsaved changes or visible windows.
+
 ## Security
 Anyone who can write in the working folder can edit and **run** code as the Windows user.
 Do not share that folder with people you do not trust.
