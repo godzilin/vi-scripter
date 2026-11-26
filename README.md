@@ -13,7 +13,8 @@ vi-scripter create control 'C:\work\demo.vi' x
 
 ## What it does
 - Read objects, terminals and wires.
-- Create, wire, move and delete: controls, constants, indicators, SubVIs, common functions, loops.
+- Create, wire, move and delete: controls, constants, indicators, SubVIs, 60+ functions, loops.
+- Stable object ids, so one listing is enough.
 - Save, revert, run, set inputs and read outputs (arrays and clusters included).
 - Export the diagram and panel as PNG, and describe a VI as text.
 
@@ -75,6 +76,7 @@ Do not share that folder with people you do not trust.
 - Functions come from a fixed set (see `vi-scripter --help`); `copy` reuses anything from another VI.
 - Case structures: cannot add or switch cases. No `replace`.
 - After `rename`, `set` and `get` still need the old name.
+- `show` presses Ctrl+E on the VI window to open its diagram: do not type while it opens.
 - Linux or macOS LabVIEW is not supported (it has no COM).
 
 ## Tests

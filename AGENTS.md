@@ -22,8 +22,10 @@ VI if it exists). The block diagram then opens on their screen and each change i
 slower. Run `hide` to go back. The mode is remembered between commands.
 
 ## The model
-- `objects VI` prints `index  class  left  top` for everything on the block diagram.
-- `terms VI` prints `index  class  left  top  in|out  wire  name` for every terminal.
+- `objects VI` prints `index  class  left  top  id` for everything on the block diagram.
+- **Use `#id` instead of the index** (`delete VI #57`): ids do not change when you edit, so one
+  listing is enough. `add` and `copy` print the id of what they created.
+- `terms VI` prints `index  class  left  top  in|out  wire  name  id` for every terminal.
   Terminals with the same `wN` are connected. `-` means unconnected.
 
 ## Name terminals, do not number them
@@ -44,7 +46,7 @@ An ambiguous name fails and lists the candidates.
 `move`, `delete`, `into`, `value`, `rename` and `copy` take an index from `objects`.
 `objects` and `terms` indices are **different**.
 
-- **Indices change** after `add`, `subvi`, `copy`, `into`, `create`, `wire` and `delete`.
+- **Indices change** (ids do not) after `add`, `subvi`, `copy`, `into`, `create`, `wire` and `delete`.
   List again before the next command that takes an index. Names do not change.
 - `DIAG` is the n-th object whose class ends in `Diagram` in `objects`. `0` is the top level.
 - `LEFT TOP` are diagram coordinates, also for objects inside loops.

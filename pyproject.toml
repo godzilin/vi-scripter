@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vi-scripter"
-version = "0.2.0"
+version = "0.3.0"
 description = "Read, edit and run block diagrams from the command line, for use with LabVIEW software"
 readme = "README.md"
 requires-python = ">=3.8"

@@ -224,17 +224,19 @@ function Get-Objects($target) {
     $s = Server 'Objects' $target $null
     $c = Call $s 'GetControlValue' @('Array'); $p = Call $s 'GetControlValue' @('Array 2')
     if ($c.Length -eq 0) { throw "cannot read $target" }
-    for ($i = 0; $i -lt $c.Length; $i++) { "$i`t$($c[$i])`t$($p[$i][0])`t$($p[$i][1])" }
+    $u = Call $s 'GetControlValue' @('Array 3')
+    for ($i = 0; $i -lt $c.Length; $i++) { "$i`t$($c[$i])`t$($p[$i][0])`t$($p[$i][1])`t$($u[$i])" }
 }
 
 function Get-Terms($target) {
     $s = Server 'Terms' $target $null
     $c = Call $s 'GetControlValue' @('Array'); $p = Call $s 'GetControlValue' @('Array 2'); $n = Call $s 'GetControlValue' @('Nombre')
     $src = Call $s 'GetControlValue' @('Array 3'); $wire = Call $s 'GetControlValue' @('Array 4')
+    $u = Call $s 'GetControlValue' @('Array 6')
     for ($i = 0; $i -lt $c.Length; $i++) {
         $way = if ($src[$i]) { 'out' } else { 'in' }
         $w = if ($wire[$i]) { "w$($wire[$i])" } else { '-' }
-        "$i`t$($c[$i])`t$($p[$i][0])`t$($p[$i][1])`t$way`t$w`t$($n[$i])"
+        "$i`t$($c[$i])`t$($p[$i][0])`t$($p[$i][1])`t$way`t$w`t$($n[$i])`t$($u[$i])"
     }
 }
 
@@ -302,7 +304,7 @@ function Put-Object($source, $idx, $target, $diag, $x, $y, $duplicate) {
     if ($new.Count -eq 0) { return "ok objects $($before.Count) -> $($after.Count)" }
     $n = $new[0].Split("`t")
     if ([int]$n[2] -ne [int]$x -or [int]$n[3] -ne [int]$y) { [void](Move-Object $target $n[0] $x $y) }
-    "ok $kind index $($n[0]) at ($x,$y), objects $($before.Count) -> $($after.Count)"
+    "ok $kind index $($n[0]) #$($n[4]) at ($x,$y), objects $($before.Count) -> $($after.Count)"
 }
 
 # Position of each piece on the block diagram of viscripter_Templates.vi.
@@ -351,8 +353,23 @@ function Rename-Control($target, $idx, $name) {
     'ok'
 }
 
-# A terminal is given as its index, its name, or name@X,Y (the closest match; the name may be empty).
+# "#UID" stays valid while indices change; anything else is returned untouched.
+function Resolve-Object($target, $spec) {
+    if ($spec -notmatch '^#(\d+)$') { return $spec }
+    $uid = $matches[1]
+    $row = @(Get-Objects $target | Where-Object { $_.Split("`t")[4] -eq $uid })
+    if ($row.Count -ne 1) { throw "no object with id #$uid" }
+    return $row[0].Split("`t")[0]
+}
+
+# A terminal is given as its index, #UID, its name, or name@X,Y (the closest match; the name may be empty).
 function Find-Terminal($t, $spec, $way, $free) {
+    if ($spec -match '^#(\d+)$') {
+        $uid = $matches[1]
+        $row = @($t | Where-Object { $_.Split("`t")[7] -eq $uid })
+        if ($row.Count -ne 1) { throw "no terminal with id #$uid" }
+        return [int]$row[0].Split("`t")[0]
+    }
     if ($spec -match '^\d+$') { Assert-Index $t $spec 'terminal'; return [int]$spec }
     $name = $spec; $at = $null
     if ($spec -match '^(.*)@(-?\d+),(-?\d+)$') { $name = $matches[1]; $at = @([int]$matches[2], [int]$matches[3]) }
@@ -516,6 +533,7 @@ function Update-View($a) {
 }
 
 function Invoke-Op($a) {
+    if ($a[0] -in 'move', 'delete', 'into', 'value', 'rename', 'copy') { $a[2] = Resolve-Object $a[1] $a[2] }
     switch ($a[0]) {
         'new'     { New-Vi $a[1] }
         'objects' { Get-Objects $a[1] }

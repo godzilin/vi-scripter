@@ -90,6 +90,18 @@ def check():
     lv("cleanup", main_vi)
     lv("save", main_vi)
 
+    # ids survive edits that shift the indices
+    made = lv("add", main_vi, "increment", 1300, 100)
+    uid = "#" + made.split("#")[1].split()[0]
+    lv("add", main_vi, "decrement", 1300, 300)
+    lv("move", main_vi, uid, 1300, 200)
+    assert any(r[1:4] == ["Function", "1300", "200"] and "#" + r[4] == uid for r in rows("objects", main_vi))
+    lv("create", "control", main_vi, "#" + [r[7] for r in rows("terms", main_vi) if r[2:4] == ["1300", "200"] and r[4] == "in"][0])
+    lv("delete", main_vi, uid)
+    assert not any("#" + r[4] == uid for r in rows("objects", main_vi))
+    lv("delete", main_vi, uid, fails=True)
+    lv("save", main_vi)
+
     lv("show", main_vi)
     lv("add", main_vi, "divide", 1100, 100)
     lv("hide")

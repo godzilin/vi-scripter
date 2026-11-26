@@ -18,8 +18,8 @@ PACKAGE = Path(__file__).resolve().parent
 # name: (min args, max args, positions of file paths, usage, help)
 OPS = {
     "new": (1, 1, (0,), "VI", "create an empty VI"),
-    "objects": (1, 1, (0,), "VI", "index, class, left, top of every block diagram object"),
-    "terms": (1, 1, (0,), "VI", "index, class, left, top, in|out, wire, name of every terminal"),
+    "objects": (1, 1, (0,), "VI", "index, class, left, top, id of every block diagram object"),
+    "terms": (1, 1, (0,), "VI", "index, class, left, top, in|out, wire, name, id of every terminal"),
     "move": (4, 4, (0,), "VI IDX LEFT TOP", "move an object"),
     "delete": (2, 2, (0,), "VI IDX", "delete an object or a wire"),
     "cleanup": (1, 1, (0,), "VI", "Clean Up Diagram"),
@@ -71,8 +71,8 @@ def usage():
         f"  {'setup':<42}copy the agent and VIs to the working folder",
         f"  {'restart | stop':<42}restart or stop the agent (stop also closes a hidden LabVIEW)",
         "",
-        "IDX is an index from objects.",
-        "SRC, SINK, TERM: an index from terms, a terminal name, or name@LEFT,TOP (closest match).",
+        "IDX is an index from objects, or #ID (stays valid while indices change).",
+        "SRC, SINK, TERM: an index from terms, #ID, a terminal name, or name@LEFT,TOP (closest match).",
         "DIAG is the n-th *Diagram object in objects (0 = top level).",
         *textwrap.wrap("PIECE: " + " ".join(PIECES), 96, break_on_hyphens=False),
     ]

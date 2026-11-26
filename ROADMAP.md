@@ -10,18 +10,22 @@ Ordered by value for effort.
 - [x] `get` / `set` for arrays and clusters (JSON).
 - [ ] Continuous integration for the offline tests.
 
-## 0.3 - easier to drive (edits the scripting VIs, all versions must be exported again)
-- [ ] Stable object ids, so indices do not need to be listed again.
-- [ ] `terms` shows the owner of each terminal; `objects` shows names and constant values.
-- [ ] Fix `rename`: `set` and `get` still need the old name.
-- [ ] Many more functions in `add`.
+## 0.3 - easier to drive
+- [x] Stable object ids (`#id`), so indices do not need to be listed again.
+- [x] 37 more functions in `add`.
+- [x] `quit`: no more hidden LabVIEW left running.
+- [x] `show` / `hide`: watch the diagram being built, or work headless.
 
-## 0.4 - new capabilities
+## 0.4
+- [ ] `terms` shows the owner of each terminal; `objects` shows names and constant values.
+- [ ] `rename`: `set` and `get` still need the old name. Changing the control label from scripting
+      does not update it either; needs another way.
 - [ ] Connector pane, so a created VI can be used as a SubVI.
 - [ ] `replace`.
 - [ ] Case structures: add and switch cases. Shift registers, sequence and event structures.
 - [ ] Free text comments on the diagram.
 - [ ] MCP server.
+- [ ] Continuous integration for the offline tests.
 
 ## To investigate
 - Why a VI is broken (error list).
