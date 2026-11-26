@@ -69,6 +69,7 @@ def usage():
         f"  {'batch FILE|-':<42}one command per line, stop at the first failure",
         f"  {'config [dir=.. guest_dir=.. start=..]':<42}show or change the configuration",
         f"  {'setup':<42}copy the agent and VIs to the working folder",
+        f"  {'mcp':<42}run as an MCP server (stdio) for AI agents",
         f"  {'restart | stop':<42}restart or stop the agent (stop also closes a hidden LabVIEW)",
         "",
         "IDX is an index from objects, or #ID (stays valid while indices change).",
@@ -274,6 +275,9 @@ def main(argv):
         return 0 if argv else 2
     if argv[0] == "config":
         return configure(argv[1:])
+    if argv[0] == "mcp":
+        from . import mcp
+        return mcp.serve()
     config = load_config()
     local = not config.get("guest_dir")
     command = argv[0]
@@ -285,24 +289,33 @@ def main(argv):
     elif command not in ("setup", "restart", "stop"):
         ops = [prepare(argv, local)]
 
+    if command == "setup" or command in ("restart", "stop"):
+        prepare_folder(config, command)
+        with locked(config["dir"] / "rpc"):
+            stop_agent(config)
+            if command == "setup":
+                deploy(config)
+                print(f"deployed to {config['dir']}")
+            elif command == "restart":
+                start_agent(config)
+        return 0
+    return execute(config, ops)
+
+
+def prepare_folder(config, command=None):
+    """Make sure the working folder exists; deploy to it the first time on a local LabVIEW."""
     if command != "setup" and not (config["dir"] / "agent.ps1").exists():
-        if not local:
+        if config.get("guest_dir"):
             raise UsageError(f"nothing in {config['dir']} yet: run vi-scripter setup")
         deploy(config)
     config["dir"].mkdir(parents=True, exist_ok=True)
     (config["dir"] / "rpc").mkdir(exist_ok=True)
+
+
+def execute(config, ops, out=sys.stdout):
+    prepare_folder(config)
     with locked(config["dir"] / "rpc"):
-        if command == "setup":
-            stop_agent(config)
-            deploy(config)
-            print(f"deployed to {config['dir']}")
-            return 0
-        if command in ("restart", "stop"):
-            stop_agent(config)
-            if command == "restart":
-                start_agent(config)
-            return 0
-        return call(config, ops)
+        return call(config, ops, out)
 
 
 def run():

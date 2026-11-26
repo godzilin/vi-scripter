@@ -1,15 +1,17 @@
 """Offline tests: no LabVIEW needed.  python -m unittest discover tests"""
 import io
+import json
 import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vi_scripter import cli  # noqa: E402
+from vi_scripter import cli, mcp  # noqa: E402
 
 
 class Parsing(unittest.TestCase):
@@ -77,6 +79,32 @@ class Protocol(unittest.TestCase):
     def test_status_becomes_exit_code(self):
         self.assertEqual(self.answer("ok"), (0, "state\tC:\\x.vi\n"))
         self.assertEqual(self.answer("fail")[0], 1)
+
+
+class Mcp(unittest.TestCase):
+    def talk(self, *messages):
+        out = io.StringIO()
+        mcp.serve(io.StringIO("".join(m + "\n" for m in messages)), out)
+        return [json.loads(line) for line in out.getvalue().splitlines()]
+
+    def test_handshake_and_errors(self):
+        replies = self.talk(
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}',
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}',
+            '{"jsonrpc":"2.0","id":3,"method":"nope"}',
+            'not json')
+        self.assertEqual([r.get("id") for r in replies], [1, 2, 3, None])
+        self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-06-18")
+        self.assertEqual([t["name"] for t in replies[1]["result"]["tools"]], ["vi_commands", "vi_image"])
+        self.assertEqual(replies[2]["error"]["code"], -32601)
+        self.assertEqual(replies[3]["error"]["code"], -32700)
+
+    def test_bad_command_is_a_tool_error_not_a_crash(self):
+        with mock.patch.object(cli, "load_config", return_value={"dir": Path("."), "guest_dir": "Z:\\x"}):
+            result = mcp.call_tool("vi_commands", {"commands": "nope"})
+        self.assertTrue(result["isError"])
+        self.assertIn("unknown command", result["content"][0]["text"])
 
 
 if __name__ == "__main__":

@@ -9,7 +9,11 @@ vi-scripter add 'C:\work\demo.vi' multiply 300 200
 vi-scripter create control 'C:\work\demo.vi' x
 ```
 
-**Using an AI agent? Give it [AGENTS.md](AGENTS.md).**
+**Using an AI agent?** Add it as an MCP server, for example with Claude Code:
+```sh
+claude mcp add vi-scripter -- vi-scripter mcp
+```
+Or let the agent use the command line and give it [AGENTS.md](AGENTS.md).
 
 ## What it does
 - Read objects, terminals and wires.
