@@ -22,7 +22,11 @@ Ordered by value for effort.
 - [x] Free text comments and VI description.
 - [x] `check`: why a VI is broken.
 
-## 0.5
+## 0.5 - fewer tokens
+- [x] Compact `objects`, `terms` and `check`; filters for `terms`.
+- [x] Short acknowledgements, shorter MCP definition and agent rules.
+
+## 0.6
 - [ ] `terms` shows the owner of each terminal; `objects` shows names and constant values.
 - [ ] `rename`: `set` and `get` still need the old name.
 - [ ] `replace`.

@@ -8,32 +8,29 @@ from pathlib import Path
 
 from . import __version__, cli
 
-INSTRUCTIONS = """Edit and run LabVIEW VIs. Paths are the paths Windows sees.
-- Send several commands in one `vi_commands` call; it stops at the first failure.
-- There is no undo besides `revert`: work on a copy, never `save` over the user's VI unasked.
-- `run` executes real code: ask first if the VI may drive hardware, write files or use the network.
-- Name terminals instead of listing them: `wire VI x@300,200 y@500,200`, `create control VI x`.
-- Prefer `#id` (from `objects`, `terms`, or the output of `add`) to indices.
-- Check your work with `vi_image` and `state`.
-- Default is headless. If the user wants to watch, run `show` first, and `hide` afterwards.
-- When done, `save` if wanted, then `quit`."""
+INSTRUCTIONS = """Edit and run LabVIEW VIs (Windows paths).
+- Batch commands in one call; it stops at the first failure.
+- Only undo is `revert`: work on copies, never `save` over the user's VI unasked.
+- `run` executes real code: ask first if it may drive hardware, write files or use the network.
+- Wire by name (`wire VI x@300,200 y@500,200`); list only when needed.
+- Verify with `state` or `check`; use vi_image once, at the end.
+- If the user wants to watch: `show` first, `hide` after. When done: `quit`."""
 
 
 def tools():
     return [
         {
             "name": "vi_commands",
-            "description": "Run vi-scripter commands, one per line, stopping at the first failure. "
-                           "Quote arguments containing spaces with single quotes.\n\n" + cli.usage(),
+            "description": "Run commands, one per line; quote spaces with '.\n" + cli.brief_usage(),
             "inputSchema": {
                 "type": "object",
-                "properties": {"commands": {"type": "string", "description": "one command per line"}},
+                "properties": {"commands": {"type": "string"}},
                 "required": ["commands"],
             },
         },
         {
             "name": "vi_image",
-            "description": "Picture of a VI's block diagram or front panel, to check layout and wiring.",
+            "description": "PNG of the diagram or panel.",
             "inputSchema": {
                 "type": "object",
                 "properties": {"path": {"type": "string"},

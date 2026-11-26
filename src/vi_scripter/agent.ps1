@@ -240,6 +240,37 @@ function Get-Terms($target) {
     }
 }
 
+# What the 'objects' command prints. Terminals and wires are most of a diagram: only with 'all'.
+function Show-Objects($target, $mode) {
+    if ($mode -and $mode -ne 'all') { throw "unknown option: $mode (only 'all')" }
+    foreach ($line in @(Get-Objects $target)) {
+        $f = $line.Split("`t")
+        if ($mode -ne 'all' -and ($f[1] -eq 'Wire' -or ($f[1] -like '*Terminal' -and $f[1] -ne 'ControlTerminal'))) { continue }
+        "#$($f[4])`t$($f[1])`t$($f[2]),$($f[3])"
+    }
+}
+
+# What the 'terms' command prints. $filter is 'free' (unwired) or a terminal name.
+function Show-Terms($target, $filter) {
+    @(Get-Terms $target) | ForEach-Object {
+        $f = $_.Split("`t")
+        if (-not $filter -or ($filter -ceq 'free' -and $f[5] -eq '-') -or $f[6] -ceq $filter) {
+            "#$($f[7])`t$($f[4])`t$($f[5])`t$($f[2]),$($f[3])`t$($f[6])"
+        }
+    } | Select-Object -Unique
+}
+
+# Id of the first object that is in $after but was not in $before and matches $kind.
+function Get-NewId($before, $after, $kind) {
+    $old = @{}
+    foreach ($line in $before) { $old[$line.Split("`t")[4]] = $true }
+    foreach ($line in $after) {
+        $f = $line.Split("`t")
+        if (-not $old.ContainsKey($f[4]) -and $f[1] -match $kind) { return "#$($f[4])" }
+    }
+    return 'ok'
+}
+
 function Assert-Index($list, $idx, $what) {
     if ([int]$idx -lt 0 -or [int]$idx -ge $list.Count) { throw "$what $idx out of range (0..$($list.Count-1))" }
 }
@@ -256,7 +287,7 @@ function Move-Object($target, $idx, $x, $y) {
     for ($try = 1; $try -le 4; $try++) {
         [void](Server 'Move' $target "$idx $wx $wy")
         $f = @(Get-Objects $target)[[int]$idx].Split("`t")
-        if ([int]$f[2] -eq [int]$x -and [int]$f[3] -eq [int]$y) { return "ok $idx ($x,$y)" }
+        if ([int]$f[2] -eq [int]$x -and [int]$f[3] -eq [int]$y) { return 'ok' }
         # Control terminals land short on the first write; repeating the same value fixes it.
         if ($try -ge 2) { $wx += [int]$x - [int]$f[2]; $wy += [int]$y - [int]$f[3] }
     }
@@ -269,7 +300,7 @@ function Remove-Object($target, $idx) {
     [void](Server 'Delete' $target "$idx 0 0")
     $after = @(Get-Objects $target).Count
     if ($after -ge $o.Count) { throw "nothing was deleted ($after objects)" }
-    "ok objects $($o.Count) -> $after"
+    'ok'
 }
 
 function Add-SubVi($target, $sub, $x, $y) {
@@ -277,11 +308,12 @@ function Add-SubVi($target, $sub, $x, $y) {
     if (-not (Test-Path -LiteralPath ($sub -replace '(?<=\.llb)\\.*$', ''))) { throw "file not found: $sub" }
     if ($sub -eq $target) { throw 'a VI cannot contain itself' }
     $isSub = { $_.Split("`t")[1] -eq 'SubVI' }
-    $before = @(Get-Objects $target | Where-Object $isSub).Count
+    $old = @(Get-Objects $target)
+    $before = @($old | Where-Object $isSub).Count
     [void](Server 'SubVi' $target '0 0 0' @{ path = [string]$sub; style = [uint32]0; location = [object[]]@([int]$x, [int]$y) })
-    $after = @(Get-Objects $target | Where-Object $isSub).Count
-    if ($after -le $before) { throw 'the SubVI was not created' }
-    "ok SubVI $before -> $after"
+    $now = @(Get-Objects $target)
+    if (@($now | Where-Object $isSub).Count -le $before) { throw 'the SubVI was not created' }
+    Get-NewId $old $now '^SubVI$'
 }
 
 # Duplicates (or moves) object $idx of $source into diagram $diag of $target.
@@ -301,10 +333,10 @@ function Put-Object($source, $idx, $target, $diag, $x, $y, $duplicate) {
     $after = @(Get-Objects $target)
     if ($duplicate -and $after.Count -le $before.Count) { throw 'nothing was copied' }
     $new = @($after | Where-Object { $f = $_.Split("`t"); $f[1] -eq $kind -and $old -notcontains "$($f[1])`t$($f[2])`t$($f[3])" })
-    if ($new.Count -eq 0) { return "ok objects $($before.Count) -> $($after.Count)" }
+    if ($new.Count -eq 0) { return 'ok' }
     $n = $new[0].Split("`t")
     if ([int]$n[2] -ne [int]$x -or [int]$n[3] -ne [int]$y) { [void](Move-Object $target $n[0] $x $y) }
-    "ok $kind index $($n[0]) #$($n[4]) at ($x,$y), objects $($before.Count) -> $($after.Count)"
+    "#$($n[4])"
 }
 
 # Position of each piece on the block diagram of viscripter_Templates.vi.
@@ -341,7 +373,7 @@ function Add-Comment($target, $text, $x, $y, $diag) {
     $uid = $matches[1]
     $idx = Resolve-Object $target "#$uid"
     [void](Server 'Comment' $target "$idx 0 0" @{ Text = [string]$text })
-    "ok comment #$uid"
+    "#$uid"
 }
 
 function Set-Constant($target, $idx, $text) {
@@ -419,7 +451,7 @@ function Connect-Terminals($target, $src, $sink) {
     $a = @($t | Where-Object { (& $id) -ceq $ends[0] })[0].Split("`t")
     $b = @($t | Where-Object { (& $id) -ceq $ends[1] })[0].Split("`t")
     if ($a[5] -eq '-' -or $b[5] -eq '-') { throw 'no wire was created (incompatible types?)' }
-    "ok wire $($b[5]): $src -> $sink"
+    'ok'
 }
 
 function New-Terminal($kind, $target, $idx) {
@@ -428,11 +460,11 @@ function New-Terminal($kind, $target, $idx) {
     # Indicators read outputs; controls and constants feed unwired inputs.
     $way = if ($kind -eq 'indicator') { 'out' } else { 'in' }
     $idx = Find-Terminal @(Get-Terms $target) $idx $way ($way -eq 'in')
-    $before = @(Get-Objects $target).Count
+    $before = @(Get-Objects $target)
     [void](Server $map[$kind] $target "$idx 0 0")
-    $after = @(Get-Objects $target).Count
-    if ($after -le $before) { throw "nothing was created ($before objects)" }
-    "ok objects $before -> $after"
+    $after = @(Get-Objects $target)
+    if ($after.Count -le $before.Count) { throw 'nothing was created' }
+    Get-NewId $before $after '(ControlTerminal|Constant)$'
 }
 
 # Converts parsed JSON to the types LabVIEW returned for the control.
@@ -527,20 +559,15 @@ function Test-Diagram($target) {
         if (-not $wires.ContainsKey($id)) { $wires[$id] = @{ out = 0; in = 0 } }
         $wires[$id][$f[4]]++
     }
-    foreach ($id in $wires.Keys) {
-        if ($wires[$id]['out'] -eq 0) { "wire without source`t#$id" }
-        elseif ($wires[$id]['out'] -gt 1) { "wire with several sources`t#$id" }
-        elseif ($wires[$id]['in'] -eq 0) { "wire without destination`t#$id" }
-    }
-    foreach ($line in @(Get-Objects $target)) {
-        $f = $line.Split("`t")
-        if ($f[1] -eq 'Wire' -and -not $wires.ContainsKey($f[4])) { "loose wire`t#$($f[4])" }
-    }
+    $bad = @($wires.Keys | Where-Object { $wires[$_]['out'] -ne 1 -or $wires[$_]['in'] -eq 0 })
+    $bad += @(Get-Objects $target | ForEach-Object { $f = $_.Split("`t"); if ($f[1] -eq 'Wire' -and -not $wires.ContainsKey($f[4])) { $f[4] } })
+    if ($bad.Count) { "bad wires`t$(($bad | ForEach-Object { "#$_" }) -join ' ')" }
     # LabVIEW lists some structure terminals twice.
-    $terms | ForEach-Object {
+    $open = @($terms | ForEach-Object {
         $f = $_.Split("`t")
-        if ($f[4] -eq 'in' -and $f[5] -eq '-') { "unwired input`t#$($f[7])`t$($f[1])`t$($f[2]),$($f[3])`t$($f[6])" }
-    } | Select-Object -Unique
+        if ($f[4] -eq 'in' -and $f[5] -eq '-') { "#$($f[7]) $($f[6])".Trim() }
+    } | Select-Object -Unique)
+    if ($open.Count) { "unwired inputs`t$($open -join '; ')" }
 }
 
 function New-Vi($path) {
@@ -583,8 +610,8 @@ function Invoke-Op($a) {
     if ($a[0] -in 'move', 'delete', 'into', 'value', 'rename', 'copy', 'connect') { $a[2] = Resolve-Object $a[1] $a[2] }
     switch ($a[0]) {
         'new'     { New-Vi $a[1] }
-        'objects' { Get-Objects $a[1] }
-        'terms'   { Get-Terms $a[1] }
+        'objects' { Show-Objects $a[1] $a[2] }
+        'terms'   { Show-Terms $a[1] $a[2] }
         'move'    { Move-Object $a[1] $a[2] $a[3] $a[4] }
         'delete'  { Remove-Object $a[1] $a[2] }
         'cleanup' { [void](Server 'Cleanup' $a[1] '0 0 0'); 'ok' }
@@ -647,10 +674,14 @@ while ($true) {
     } catch { Start-Sleep -Milliseconds 100; continue }
     $id = $lines[0]; $out = New-Object System.Collections.ArrayList; $status = 'ok'
     if ($id -eq 'quit') { if ($lv) { try { [void](Close-LabVIEW $false) } catch { } }; break }
+    $batch = $lines.Count -gt 2
     foreach ($line in ($lines | Select-Object -Skip 1)) {
         try {
             $words = $line.Split("`t")
-            foreach ($r in @(Invoke-Op $words)) { if ($null -ne $r) { [void]$out.Add([string]$r) } }
+            foreach ($r in @(Invoke-Op $words)) {
+                if ($null -eq $r -or ($batch -and "$r" -ceq 'ok' -and $words[0] -notin 'state', 'get')) { continue }
+                [void]$out.Add([string]$r)
+            }
             Update-View $words
         }
         catch {
@@ -658,6 +689,7 @@ while ($true) {
             [void]$out.Add("ERROR [$($line -replace "`t", ' ')]: $($m.Message)"); $status = 'fail'; break
         }
     }
+    if ($out.Count -eq 0) { [void]$out.Add('ok') }
     [void]$out.Add("END $status $id")
     [IO.File]::WriteAllLines((Join-Path $rpc 'res.tmp'), [string[]]$out.ToArray(), $utf8)
     Move-Item -Force -LiteralPath (Join-Path $rpc 'res.tmp') -Destination (Join-Path $rpc 'res.txt')

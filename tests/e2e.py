@@ -37,7 +37,15 @@ def lv(*args, fails=False):
 
 
 def rows(command, vi):
-    return [line.split("\t") for line in lv(command, vi).splitlines()]
+    """Listings as [ref, kind, x, y, way, wire, name]; every object, terminals and wires included."""
+    result = []
+    for line in lv(command, vi, *(["all"] if command == "objects" else [])).splitlines():
+        f = line.split("\t")
+        if command == "objects":
+            result.append([f[0], f[1], *f[2].split(","), "", "", ""])
+        else:
+            result.append([f[0], "", *f[3].split(","), f[1], f[2], f[4] if len(f) > 4 else ""])
+    return result
 
 
 def index(command, vi, **want):
@@ -46,6 +54,10 @@ def index(command, vi, **want):
         if all(row[columns[k]] == str(v) for k, v in want.items()):
             return row[0]
     raise AssertionError(f"no {command} row with {want}")
+
+
+def refs(vi, kind):
+    return [r[0] for r in rows("objects", vi) if r[1] == kind]
 
 
 def check():
@@ -97,13 +109,14 @@ def check():
 
     # ids survive edits that shift the indices
     made = lv("add", main_vi, "increment", 1300, 100)
-    uid = "#" + made.split("#")[1].split()[0]
+    uid = made
+    assert uid.startswith("#"), made
     lv("add", main_vi, "decrement", 1300, 300)
     lv("move", main_vi, uid, 1300, 200)
-    assert any(r[1:4] == ["Function", "1300", "200"] and "#" + r[4] == uid for r in rows("objects", main_vi))
-    lv("create", "control", main_vi, "#" + [r[7] for r in rows("terms", main_vi) if r[2:4] == ["1300", "200"] and r[4] == "in"][0])
+    assert any(r[1:4] == ["Function", "1300", "200"] and r[0] == uid for r in rows("objects", main_vi))
+    lv("create", "control", main_vi, index("terms", main_vi, x=1300, y=200, way="in"))
     lv("delete", main_vi, uid)
-    assert not any("#" + r[4] == uid for r in rows("objects", main_vi))
+    assert not any(r[0] == uid for r in rows("objects", main_vi))
     lv("delete", main_vi, uid, fails=True)
     lv("save", main_vi)
 
@@ -128,7 +141,9 @@ def check():
     lv("add", array_vi, "array-size", 300, 200)
     lv("add", array_vi, "index-array", 300, 300)
     lv("create", "control", array_vi, "array@300,200")
-    name = [r[6] for r in rows("terms", array_vi) if r[1] == "ControlTerminal"][0]
+    name = [r[6] for r in rows("terms", array_vi) if r[0] in refs(array_vi, "ControlTerminal")][0]
+    assert all("\t-\t" in line for line in lv("terms", array_vi, "free").splitlines())
+    assert len(lv("objects", array_vi).splitlines()) < len(rows("objects", array_vi))
     lv("set", array_vi, name, "[1, 2.5, 3]")
     assert lv("get", array_vi, name).replace(".0", "") == "[1,2.5,3]"
     lv("set", array_vi, name, "7", fails=True)
@@ -145,7 +160,7 @@ def sub_vi_with_pane():
     lv("create", "control", adder_vi, "x")
     lv("create", "control", adder_vi, "y")
     lv("create", "indicator", adder_vi, "x+y")
-    ids = ["#" + r[4] for r in rows("objects", adder_vi) if r[1] == "ControlTerminal"]
+    ids = refs(adder_vi, "ControlTerminal")
     for uid, slot in zip(ids, (11, 8, 3)):
         lv("connect", adder_vi, uid, slot)
     lv("save", adder_vi)
@@ -165,13 +180,13 @@ def diagnosis():
     lv("add", check_vi, "add", 300, 200)
     lv("create", "control", check_vi, "x")
     report = lv("check", check_vi)
-    assert report.startswith("state\tbroken") and report.endswith("\ty") and "wire " not in report, report
+    assert report.startswith("state\tbroken") and report.endswith(" y") and "bad wires" not in report, report
     lv("create", "control", check_vi, "y")
     assert lv("check", check_vi) == "state\tok"
     lv("add", check_vi, "while", 500, 100)
     report = lv("check", check_vi)
     lines = report.splitlines()
-    assert lines[0] == "state\tbroken" and len(lines) == len(set(lines)), report
+    assert lines[0] == "state\tbroken" and len(lines) == 2, report
 
 
 def every_piece():
@@ -181,7 +196,7 @@ def every_piece():
     batch.write_text("".join(
         f"add '{pieces_vi}' {name} {100 + 160 * (i % 8)} {100 + 200 * (i // 8)}\n"
         for i, name in enumerate(cli.PIECES)), encoding="utf-8")
-    assert lv("batch", batch).count("ok ") == len(cli.PIECES)
+    assert lv("batch", batch).count("#") == len(cli.PIECES)
 
 
 try:
