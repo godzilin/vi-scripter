@@ -29,6 +29,7 @@ OPS = {
     "add": (4, 5, (0,), "VI PIECE LEFT TOP [DIAG]", "drop a primitive, constant or structure"),
     "copy": (5, 6, (0, 2), "SOURCE IDX VI LEFT TOP [DIAG]", "duplicate any object from another VI"),
     "into": (5, 5, (0,), "VI IDX DIAG LEFT TOP", "move an object into a diagram"),
+    "connect": (3, 3, (0,), "VI IDX N", "put a control or indicator on connector pane terminal N"),
     "value": (3, 3, (0,), "VI IDX VALUE", "set a numeric, string or boolean constant"),
     "rename": (3, 3, (0,), "VI IDX NAME", "change the label of a control or indicator"),
     "open": (1, 1, (0,), "VI", "open the front panel"),

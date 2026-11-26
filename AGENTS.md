@@ -60,6 +60,18 @@ An ambiguous name fails and lists the candidates.
 5. Do not re-check what the command already checks: `move`, `delete`, `wire`, `create` and `add`
    fail with exit code 1 when they have no effect.
 
+## Make a VI usable as a SubVI
+`connect VI IDX N` puts a control or indicator (index or `#id` from `objects`) on connector pane
+terminal `N` (standard 4-2-2-4 pane):
+
+| Side | Terminals, top to bottom |
+|---|---|
+| left (inputs) | 11, 10, 9, 8 |
+| middle | 7, 6 and 5, 4 |
+| right (outputs) | 3, 2, 1, 0 |
+
+By convention 8 is `error in` and 0 is `error out`. Connect, `save`, then `subvi` it into another VI.
+
 ## Look at what you built
 - `image VI` writes PNGs of the block diagram and prints their paths. Open them to check layout and
   wiring. `image VI panel` does the front panel. A Case structure gives one image per case.

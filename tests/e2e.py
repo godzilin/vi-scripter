@@ -21,6 +21,8 @@ main_vi = ntpath.join(folder, f"{run_id}.vi")
 sub_vi = ntpath.join(folder, f"{run_id}_sub.vi")
 array_vi = ntpath.join(folder, f"{run_id}_array.vi")
 pieces_vi = ntpath.join(folder, f"{run_id}_pieces.vi")
+adder_vi = ntpath.join(folder, f"{run_id}_adder.vi")
+user_vi = ntpath.join(folder, f"{run_id}_user.vi")
 
 
 def lv(*args, fails=False):
@@ -133,6 +135,28 @@ def check():
     assert f"control\t1\t{name}\t" in described and "array" in described, described
 
 
+def sub_vi_with_pane():
+    """A VI built from nothing, given a connector pane and used as a SubVI."""
+    lv("new", adder_vi)
+    lv("add", adder_vi, "add", 300, 200)
+    lv("create", "control", adder_vi, "x")
+    lv("create", "control", adder_vi, "y")
+    lv("create", "indicator", adder_vi, "x+y")
+    ids = ["#" + r[4] for r in rows("objects", adder_vi) if r[1] == "ControlTerminal"]
+    for uid, slot in zip(ids, (11, 8, 3)):
+        lv("connect", adder_vi, uid, slot)
+    lv("save", adder_vi)
+    lv("new", user_vi)
+    lv("subvi", user_vi, adder_vi, 300, 300)
+    lv("create", "control", user_vi, "x")
+    lv("create", "control", user_vi, "y")
+    lv("create", "indicator", user_vi, "x+y")
+    lv("set", user_vi, "x", 40)
+    lv("set", user_vi, "y", 2)
+    lv("run", user_vi)
+    assert lv("get", user_vi, "x+y") == "42"
+
+
 def every_piece():
     """Each name that add accepts must produce an object."""
     lv("new", pieces_vi)
@@ -145,10 +169,11 @@ def every_piece():
 
 try:
     check()
+    sub_vi_with_pane()
     every_piece()
     print("all ok")
 finally:
-    for vi in (main_vi, sub_vi, array_vi, pieces_vi):
+    for vi in (main_vi, sub_vi, array_vi, pieces_vi, adder_vi, user_vi):
         for command in ("revert", "close"):
             try:
                 lv(command, vi)

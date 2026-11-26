@@ -385,6 +385,14 @@ function Find-Terminal($t, $spec, $way, $free) {
     return [int]$found[0].Split("`t")[0]
 }
 
+function Set-PaneTerminal($target, $idx, $slot) {
+    $kind = Get-Kind @(Get-Objects $target) $idx
+    if ($kind -ne 'ControlTerminal') { throw "object $idx is a $kind; only controls and indicators go on the connector pane" }
+    if ($slot -notmatch '^\d+$') { throw 'the connector pane terminal must be a number' }
+    [void](Server 'Connect' $target "$idx 0 0" @{ 'Terminal Index' = [uint32]$slot })
+    'ok'
+}
+
 function Connect-Terminals($target, $src, $sink) {
     $t = @(Get-Terms $target)
     $src = Find-Terminal $t $src 'out' $false
@@ -533,7 +541,7 @@ function Update-View($a) {
 }
 
 function Invoke-Op($a) {
-    if ($a[0] -in 'move', 'delete', 'into', 'value', 'rename', 'copy') { $a[2] = Resolve-Object $a[1] $a[2] }
+    if ($a[0] -in 'move', 'delete', 'into', 'value', 'rename', 'copy', 'connect') { $a[2] = Resolve-Object $a[1] $a[2] }
     switch ($a[0]) {
         'new'     { New-Vi $a[1] }
         'objects' { Get-Objects $a[1] }
@@ -542,6 +550,7 @@ function Invoke-Op($a) {
         'delete'  { Remove-Object $a[1] $a[2] }
         'cleanup' { [void](Server 'Cleanup' $a[1] '0 0 0'); 'ok' }
         'wire'    { Connect-Terminals $a[1] $a[2] $a[3] }
+        'connect' { Set-PaneTerminal $a[1] $a[2] $a[3] }
         'create'  { New-Terminal $a[1] $a[2] $a[3] }
         'subvi'   { Add-SubVi $a[1] $a[2] $a[3] $a[4] }
         'add'     { $d = 0; if ($a.Count -gt 5) { $d = $a[5] }; Add-Piece $a[1] $a[2] $a[3] $a[4] $d }
