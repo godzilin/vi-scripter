@@ -16,15 +16,17 @@ Ordered by value for effort.
 - [x] `quit`: no more hidden LabVIEW left running.
 - [x] `show` / `hide`: watch the diagram being built, or work headless.
 
-## 0.4
+## 0.4 - new capabilities
+- [x] MCP server.
+- [x] Connector pane, so a created VI can be used as a SubVI.
+- [x] Free text comments and VI description.
+- [x] `check`: why a VI is broken.
+
+## 0.5
 - [ ] `terms` shows the owner of each terminal; `objects` shows names and constant values.
-- [ ] `rename`: `set` and `get` still need the old name. Changing the control label from scripting
-      does not update it either; needs another way.
-- [ ] Connector pane, so a created VI can be used as a SubVI.
+- [ ] `rename`: `set` and `get` still need the old name.
 - [ ] `replace`.
 - [ ] Case structures: add and switch cases. Shift registers, sequence and event structures.
-- [ ] Free text comments on the diagram.
-- [ ] MCP server.
 - [ ] Continuous integration for the offline tests.
 
 ## To investigate
