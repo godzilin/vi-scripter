@@ -315,6 +315,7 @@ $pieces = @{
     'array-size' = '782,298'; wait = '916,293'; concat = '1049,301'
     number = '125,393'; string = '258,393'; boolean = '390,395'; bundle = '515,394'; unbundle = '649,394'
     while = '131,495'; for = '398,495'; case = '665,495'
+    label = '1118,835'
     'decrement' = '1162,138'; 'abs' = '1262,138'; 'sqrt' = '1362,138'; 'negate' = '1462,138'
     'round' = '1162,219'; 'quotient' = '1261,218'; 'or' = '1362,221'; 'xor' = '1460,221'
     'not-equal' = '1162,299'; 'greater-equal' = '1262,299'; 'less-equal' = '1362,299'; 'equal-zero' = '1462,299'
@@ -332,6 +333,15 @@ function Add-Piece($target, $name, $x, $y, $diag) {
     $hit = @(Get-Objects $source | Where-Object { $f = $_.Split("`t"); "$($f[2]),$($f[3])" -eq $pieces[$name] -and $f[1] -notmatch '(Terminal|Diagram|Tunnel)$' })
     if ($hit.Count -ne 1) { throw "viscripter_Templates.vi changed: $($hit.Count) objects at $($pieces[$name])" }
     Put-Object $source $hit[0].Split("`t")[0] $target $diag $x $y $true
+}
+
+function Add-Comment($target, $text, $x, $y, $diag) {
+    $made = Add-Piece $target 'label' $x $y $diag
+    if ("$made" -notmatch '#(\d+)') { throw 'the comment was not created' }
+    $uid = $matches[1]
+    $idx = Resolve-Object $target "#$uid"
+    [void](Server 'Comment' $target "$idx 0 0" @{ Text = [string]$text })
+    "ok comment #$uid"
 }
 
 function Set-Constant($target, $idx, $text) {
@@ -532,6 +542,7 @@ function Update-View($a) {
         'new'    { Show-Diagram $a[1] $null }
         'create' { Show-Diagram $a[2] $null }
         'add'    { Show-Diagram $a[1] @($a[3], $a[4]) }
+        'comment' { Show-Diagram $a[1] @($a[3], $a[4]) }
         'subvi'  { Show-Diagram $a[1] @($a[3], $a[4]) }
         'copy'   { Show-Diagram $a[3] @($a[4], $a[5]) }
         'into'   { Show-Diagram $a[1] @($a[4], $a[5]) }
@@ -557,6 +568,7 @@ function Invoke-Op($a) {
         'copy'    { $d = 0; if ($a.Count -gt 6) { $d = $a[6] }; Put-Object $a[1] $a[2] $a[3] $d $a[4] $a[5] $true }
         'into'    { Put-Object $a[1] $a[2] $a[1] $a[3] $a[4] $a[5] $false }
         'value'   { Set-Constant $a[1] $a[2] $a[3] }
+        'comment' { $d = 0; if ($a.Count -gt 5) { $d = $a[5] }; Add-Comment $a[1] $a[2] $a[3] $a[4] $d }
         'rename'  { Rename-Control $a[1] $a[2] $a[3] }
         'open'    { [void](Call (Vi $a[1]) 'OpenFrontPanel' @($true, 1)); 'ok' }
         'close'   {

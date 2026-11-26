@@ -72,6 +72,10 @@ terminal `N` (standard 4-2-2-4 pane):
 
 By convention 8 is `error in` and 0 is `error out`. Connect, `save`, then `subvi` it into another VI.
 
+## Document the diagram
+`comment VI 'text' LEFT TOP` puts a free text label on the diagram (add `DIAG` inside a structure).
+Comment the VIs you create, briefly, above the code it explains.
+
 ## Look at what you built
 - `image VI` writes PNGs of the block diagram and prints their paths. Open them to check layout and
   wiring. `image VI panel` does the front panel. A Case structure gives one image per case.

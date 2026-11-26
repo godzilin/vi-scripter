@@ -20,6 +20,7 @@ Or let the agent use the command line and give it [AGENTS.md](AGENTS.md).
 - Create, wire, move and delete: controls, constants, indicators, SubVIs, 60+ functions, loops.
 - Stable object ids, so one listing is enough.
 - Set the connector pane and use the VI as a SubVI.
+- Add comments on the diagram.
 - Save, revert, run, set inputs and read outputs (arrays and clusters included).
 - Export the diagram and panel as PNG, and describe a VI as text.
 

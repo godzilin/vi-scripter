@@ -90,6 +90,8 @@ def check():
     assert any(row[6] == "Renamed" for row in rows("terms", main_vi))
 
     lv("cleanup", main_vi)
+    lv("comment", main_vi, "Multiplies the two inputs", 300, 60)
+    assert any(r[1:4] == ["Text", "300", "60"] for r in rows("objects", main_vi))
     lv("save", main_vi)
 
     # ids survive edits that shift the indices
