@@ -127,6 +127,8 @@ def check():
     lv("set", array_vi, name, "[1, 2.5, 3]")
     assert lv("get", array_vi, name).replace(".0", "") == "[1,2.5,3]"
     lv("set", array_vi, name, "7", fails=True)
+    lv("document", array_vi, "Checks arrays.")
+    assert "description\tChecks arrays." in lv("describe", array_vi)
     described = lv("describe", array_vi)
     assert f"control\t1\t{name}\t" in described and "array" in described, described
 

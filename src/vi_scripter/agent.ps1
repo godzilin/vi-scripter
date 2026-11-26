@@ -563,6 +563,7 @@ function Invoke-Op($a) {
         'run'     { $t = 30; if ($a.Count -gt 2) { $t = [int]$a[2] }; RunVi (Vi $a[1]) $t; 'ok' }
         'image'    { $w = 'diagram'; if ($a.Count -gt 2) { $w = $a[2] }; Export-Image $a[1] $w }
         'describe' { Get-Description $a[1] }
+        'document' { [Microsoft.VisualBasic.Interaction]::CallByName((Vi $a[1]), 'Description', [Microsoft.VisualBasic.CallType]::Let, [object[]]@([string]$a[2])); 'ok' }
         'revert'   { [void](Call (Vi $a[1]) 'Revert' @()); 'ok' }
         'quit'    {
             $why = Close-LabVIEW ($a.Count -gt 1 -and $a[1] -eq 'force')

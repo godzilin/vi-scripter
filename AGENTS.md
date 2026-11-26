@@ -65,6 +65,7 @@ An ambiguous name fails and lists the candidates.
   wiring. `image VI panel` does the front panel. A Case structure gives one image per case.
 - `describe VI` lists controls and indicators with data types, and the SubVIs. Start with it on an
   unknown VI.
+- `document VI 'text'` writes the VI description. Do it for the VIs you create.
 - `revert VI` drops everything since the last `save`.
 - Arrays and clusters: `set VI NAME '[1,2,3]'`; `get` prints JSON.
 - Wiring from outside a loop to a terminal inside it works and creates the tunnel.

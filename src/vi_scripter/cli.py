@@ -40,6 +40,7 @@ OPS = {
     "run": (1, 2, (0,), "VI [SECONDS]", "run the VI, abort after SECONDS (default 30)"),
     "image": (1, 2, (0,), "VI [diagram|panel]", "export PNG images, print their paths"),
     "describe": (1, 1, (0,), "VI", "description, controls, indicators, data types, SubVIs"),
+    "document": (2, 2, (0,), "VI TEXT", "write the VI description (shown in context help)"),
     "revert": (1, 1, (0,), "VI", "drop unsaved changes"),
     "show": (0, 1, (0,), "[VI]", "visible mode: watch the diagram being built"),
     "hide": (0, 0, (), "", "back to headless (default)"),
